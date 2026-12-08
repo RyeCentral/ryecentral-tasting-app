@@ -653,7 +653,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Nose — What do you smell?</h3>
                 <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                  Community notes: {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'} top flavors — select up to {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'}
+                  Community notes: {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'} top flavors
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.noseNotePills.map((pill) => (
@@ -700,7 +700,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Palate — What do you taste?</h3>
                 <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                  Community notes: {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'} top flavors — select up to {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'}
+                  Community notes: {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'} top flavors
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.palateNotePills.map((pill) => (
