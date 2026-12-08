@@ -653,7 +653,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Nose — What do you smell?</h3>
                 <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                  {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'} of {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseNotePills?.length || '?'} are real — select up to {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'}
+                  {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'} are real — select up to {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'}
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.noseNotePills.map((pill) => (
@@ -700,7 +700,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Palate — What do you taste?</h3>
                 <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                  {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'} of {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateNotePills?.length || '?'} are real — select up to {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'}
+                  {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'} are real — select up to {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'}
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.palateNotePills.map((pill) => (
