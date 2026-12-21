@@ -24,7 +24,9 @@ import * as api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import usePreventPullToRefresh from '../../hooks/usePreventPullToRefresh';
 import { cleanPriceInput, cleanRatingInput, ratingToNumber } from '../../utils/numberInput';
-import { safeSession } from '../../services/safeStorage';
+import { safeSession, safeLocal } from '../../services/safeStorage';
+import TastingNotesField from '../shared/TastingNotesField';
+import { notesStatus } from '../../utils/reviewRules';
 
 const DEFAULT_FLAVOR_PROFILE = {
   sweetness: 5, ryeSpice: 5, herbalMint: 5, fruit: 5,
@@ -67,6 +69,7 @@ export default function SoloTasting({ eventId }) {
   const [priceGuess, setPriceGuess] = useState('');
   const [rating, setRating] = useState(4.0);
   const [freeNotes, setFreeNotes] = useState('');
+  const [showNotesError, setShowNotesError] = useState(false);
 
   // Completion state
   const [phase, setPhase] = useState('tasting'); // 'tasting' | 'complete'
@@ -81,7 +84,7 @@ export default function SoloTasting({ eventId }) {
   const storageKey = `solo_${eventId}`;
   const loadPersisted = (field, fallback) => {
     try {
-      const stored = safeSession.getItem(storageKey);
+      const stored = safeLocal.getItem(storageKey) || safeSession.getItem(storageKey);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed[field] !== undefined) return parsed[field];
@@ -94,7 +97,7 @@ export default function SoloTasting({ eventId }) {
   useEffect(() => {
     if (!guestId) return;
     try {
-      safeSession.setItem(storageKey, JSON.stringify({
+      safeLocal.setItem(storageKey, JSON.stringify({
         guestId,
         currentIndex,
         savedResponses,
@@ -114,7 +117,7 @@ export default function SoloTasting({ eventId }) {
       // Check for persisted session first
       const persisted = (() => {
         try {
-          const stored = safeSession.getItem(storageKey);
+          const stored = safeLocal.getItem(storageKey) || safeSession.getItem(storageKey);
           return stored ? JSON.parse(stored) : null;
         } catch { return null; }
       })();
@@ -178,6 +181,14 @@ export default function SoloTasting({ eventId }) {
       ? bottles.find((b) => b.letter === editingBottle)
       : bottles[currentIndex];
     if (!bottle || !guestId) return;
+    if (!notesStatus(freeNotes).ok) {
+      setShowNotesError(true);
+      return;
+    }
+    setShowNotesError(false);
+    // The first score is locked once submitted
+    const firstScore = savedResponses[bottle.letter]?.rating;
+    const ratingToSend = editingBottle && firstScore != null ? firstScore : rating;
 
     setSubmitting(true);
     const response = {
@@ -188,7 +199,7 @@ export default function SoloTasting({ eventId }) {
       flavorProfile,
       priceGuess: parseFloat(priceGuess) || null,
       bottleGuess: bottle.product?.handle || '',
-      rating: ratingToNumber(rating),
+      rating: ratingToNumber(ratingToSend),
       freeNotes,
     };
 
@@ -198,9 +209,10 @@ export default function SoloTasting({ eventId }) {
       // Save response locally
       const newSaved = {
         ...savedResponses,
-        [bottle.letter]: { selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, rating, freeNotes },
+        [bottle.letter]: { selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, rating: ratingToSend, freeNotes },
       };
       setSavedResponses(newSaved);
+      if (!editingBottle) safeLocal.removeItem(draftKey);
 
       if (editingBottle) {
         // Was editing a previous bottle — go back to where we were
@@ -228,6 +240,40 @@ export default function SoloTasting({ eventId }) {
     }
     setSubmitting(false);
   };
+
+  // ── Draft autosave ──────────────────────────────────────
+  // Half-filled answers are saved on every change, so leaving the screen
+  // (phone locks, app switch, page reload) doesn't wipe them.
+  const draftKey = `${storageKey}_draft`;
+  const draftLetter = !editingBottle && phase === 'tasting' ? bottles[currentIndex]?.letter : null;
+  const draftRestoredRef = useRef(null);
+  useEffect(() => {
+    if (!draftLetter) { draftRestoredRef.current = null; return; }
+    if (savedResponses[draftLetter]) return;
+    if (draftRestoredRef.current !== draftLetter) {
+      draftRestoredRef.current = draftLetter;
+      try {
+        const d = JSON.parse(safeLocal.getItem(draftKey) || 'null');
+        if (d && d.letter === draftLetter) {
+          setSelectedNose(d.selectedNose || []);
+          setSelectedPalate(d.selectedPalate || []);
+          setSelectedNoseOwn(d.selectedNoseOwn || []);
+          setSelectedPalateOwn(d.selectedPalateOwn || []);
+          setFlavorProfile({ ...DEFAULT_FLAVOR_PROFILE, ...(d.flavorProfile || {}) });
+          setPriceGuess(d.priceGuess || '');
+          setRating(d.rating ?? 4.0);
+          setFreeNotes(d.freeNotes || '');
+        }
+      } catch {}
+      return;
+    }
+    try {
+      safeLocal.setItem(draftKey, JSON.stringify({
+        letter: draftLetter, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn,
+        flavorProfile, priceGuess, rating, freeNotes,
+      }));
+    } catch {}
+  }, [draftKey, draftLetter, savedResponses, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, rating, freeNotes]);
 
   // Load a previous bottle's saved responses into the form for editing
   const loadPreviousBottle = (letter) => {
@@ -530,8 +576,8 @@ export default function SoloTasting({ eventId }) {
           {activeBottle?.noseNotePills?.length > 0 && (
             <div className="card" style={{ marginBottom: 12 }}>
               <h3 style={{ fontSize: 16, marginBottom: 4 }}>Nose &mdash; What do you smell?</h3>
-              <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                Community notes: {activeBottle.noseRealCount || '?'} top flavors
+              <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', fontWeight: 600, marginBottom: 8 }}>
+                Pick up to {activeBottle.pickLimit || 6} that you notice
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {activeBottle.noseNotePills.map((pill) => (
@@ -539,7 +585,7 @@ export default function SoloTasting({ eventId }) {
                     key={pill.text}
                     type="button"
                     onClick={() => {
-                      const limit = activeBottle.noseRealCount || 99;
+                      const limit = activeBottle.pickLimit || 6;
                       if (selectedNose.includes(pill.text) || selectedNose.length < limit) {
                         toggleNote('nose', pill.text);
                       }
@@ -572,8 +618,8 @@ export default function SoloTasting({ eventId }) {
           {activeBottle?.palateNotePills?.length > 0 && (
             <div className="card" style={{ marginBottom: 12 }}>
               <h3 style={{ fontSize: 16, marginBottom: 4 }}>Palate &mdash; What do you taste?</h3>
-              <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                Community notes: {activeBottle.palateRealCount || '?'} top flavors
+              <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', fontWeight: 600, marginBottom: 8 }}>
+                Pick up to {activeBottle.pickLimit || 6} that you notice
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {activeBottle.palateNotePills.map((pill) => (
@@ -581,7 +627,7 @@ export default function SoloTasting({ eventId }) {
                     key={pill.text}
                     type="button"
                     onClick={() => {
-                      const limit = activeBottle.palateRealCount || 99;
+                      const limit = activeBottle.pickLimit || 6;
                       if (selectedPalate.includes(pill.text) || selectedPalate.length < limit) {
                         toggleNote('palate', pill.text);
                       }
@@ -611,7 +657,7 @@ export default function SoloTasting({ eventId }) {
           )}
 
           {/* Flavor Profile Sliders */}
-          {activeBottle?.product?.community?.flavorProfile && (
+          {activeBottle && (
             <div className="card" style={{ marginBottom: 12 }}>
               <h3 style={{ fontSize: 16, marginBottom: 4 }}>Flavor Profile</h3>
               <p style={{ fontSize: 13, color: 'var(--rc-gray-500)', fontStyle: 'italic', marginBottom: 12 }}>
@@ -659,36 +705,35 @@ type="text"
                 <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 4 }}>
                   Your Rating (out of 5)
                 </label>
-                <input
-                  className="form-input"
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  placeholder="e.g. 4.2"
-                  value={rating}
-                  onChange={(e) => setRating(cleanRatingInput(e.target.value))}
-                />
-                <span style={{ fontSize: 11, color: 'var(--rc-gray-500)', marginTop: 2, display: 'block' }}>
-                  Use decimals — 3.8, 4.2, etc.
-                </span>
+                {(() => {
+                  const locked = !!editingBottle && savedResponses[editingBottle]?.rating != null;
+                  return (
+                    <>
+                      <input
+                        className="form-input"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="e.g. 4.2"
+                        value={locked ? savedResponses[editingBottle].rating : rating}
+                        disabled={locked}
+                        onChange={(e) => setRating(cleanRatingInput(e.target.value))}
+                      />
+                      <span style={{ fontSize: 11, color: 'var(--rc-gray-500)', marginTop: 2, display: 'block' }}>
+                        {locked ? 'Your first score is locked.' : 'Use decimals — 3.8, 4.2, etc. Your first score is locked once you submit.'}
+                      </span>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </div>
 
-          {/* Free Notes */}
-          <div className="card" style={{ marginBottom: 16 }}>
-            <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 4 }}>
-              Free Notes (optional)
-            </label>
-            <textarea
-              className="form-input"
-              rows={3}
-              placeholder="Any other thoughts on this pour..."
-              value={freeNotes}
-              onChange={(e) => setFreeNotes(e.target.value)}
-              style={{ resize: 'vertical' }}
-            />
-          </div>
+          {/* The taster's own words (required) */}
+          <TastingNotesField value={freeNotes} onChange={setFreeNotes} showError={showNotesError} />
+          {showNotesError && (
+            <p className="error-msg" style={{ textAlign: 'center' }}>Add your tasting notes above (at least 2 sentences, 80 characters).</p>
+          )}
 
           {/* Submit */}
           <button

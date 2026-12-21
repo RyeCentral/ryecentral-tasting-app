@@ -67,6 +67,8 @@ const NOTE_META = {
   'sandalwood': { emoji: '🪵', desc: 'Soft, creamy, exotic woodiness' },
 };
 
+const { GENERIC_PILLS, PILL_PICK_LIMIT } = require('./reviewPolicy');
+
 function getNoteMeta(text) {
   const key = text.toLowerCase();
   return NOTE_META[key] || { emoji: '👃', desc: '' };
@@ -139,27 +141,29 @@ function buildExtraOptions(pills) {
  * Ensure a bottle has cached pills (nose + palate). Used by both
  * WebSocket (group) and REST (solo) flows. Idempotent — only generates once.
  */
+function buildFixedPills() {
+  return GENERIC_PILLS.map((text) => ({ text, emoji: getNoteMeta(text).emoji, desc: getNoteMeta(text).desc }));
+}
+
+/**
+ * Ensure a bottle has its pill boxes (nose + palate). Used by both
+ * WebSocket (group) and REST (solo) flows.
+ *
+ * Honest scoring (Dec 2026): every bottle gets the SAME fixed list of generic
+ * descriptors, in the same order. No community notes, no "N are real" counts,
+ * so nothing on screen hints at the community's answer before the guest
+ * submits. Scoring still compares picks with the community notes afterwards.
+ */
 function ensureBottlePills(bottle) {
-  if (bottle._cachedPills) {
-    // Pills cached before "+ Add note" existed: add the option lists only
-    if (!bottle._cachedPills.noseExtraOptions) {
-      bottle._cachedPills.noseExtraOptions = buildExtraOptions(bottle._cachedPills.noseNotePills);
-      bottle._cachedPills.palateExtraOptions = buildExtraOptions(bottle._cachedPills.palateNotePills);
-    }
-    return;
-  }
-
-  const community = bottle.product?.community || {};
-  const nosePillData = buildPillBoxNotes(community.noseNotes || []);
-  const palatePillData = buildPillBoxNotes(community.palateNotes || []);
-
+  if (bottle._cachedPills && bottle._cachedPills.fixed) return;
+  const pills = buildFixedPills();
   bottle._cachedPills = {
-    noseNotePills: nosePillData.pills,
-    noseRealCount: nosePillData.realCount,
-    palateNotePills: palatePillData.pills,
-    palateRealCount: palatePillData.realCount,
-    noseExtraOptions: buildExtraOptions(nosePillData.pills),
-    palateExtraOptions: buildExtraOptions(palatePillData.pills),
+    fixed: true,
+    noseNotePills: pills,
+    palateNotePills: pills,
+    pickLimit: PILL_PICK_LIMIT,
+    noseExtraOptions: buildExtraOptions(pills),
+    palateExtraOptions: buildExtraOptions(pills),
   };
 }
 

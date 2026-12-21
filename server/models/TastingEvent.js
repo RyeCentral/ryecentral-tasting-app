@@ -6,18 +6,23 @@
  */
 
 const { v4: uuidv4 } = require('uuid');
+const { normaliseSettings } = require('../services/reviewPolicy');
 
 // In-memory store
 const events = new Map();
 
 class TastingEvent {
-  constructor({ adminId, name, mode }) {
+  constructor({ adminId, name, mode, settings }) {
     this.id = uuidv4();
     this.adminId = adminId;
     this.name = name || 'Rye Tasting Night';
     this.mode = mode || 'group'; // 'group' (host + guests) | 'solo' (single user)
     this.createdAt = new Date().toISOString();
     this.status = 'setup'; // setup | active | scoring | complete | ended
+
+    // What the review disclosure may say for this event (set by the host):
+    // { blind, freePour, labPoints, storeCredit }
+    this.settings = normaliseSettings(settings, this.mode);
 
     // Bottles selected by admin (array of transformed tasting products)
     this.bottles = [];
@@ -101,9 +106,14 @@ class TastingEvent {
 
   // ── Guest Management ──────────────────────────────────
 
-  addGuest(name) {
+  setSettings(settings) {
+    this.settings = normaliseSettings({ ...this.settings, ...(settings || {}) }, this.mode);
+  }
+
+  // name: display name ("Alan L."); first/last kept to prefill the review form
+  addGuest(name, { firstName, lastName } = {}) {
     const id = uuidv4();
-    const guest = { id, name, joinedAt: new Date().toISOString(), connected: true };
+    const guest = { id, name, firstName: firstName || null, lastName: lastName || null, joinedAt: new Date().toISOString(), connected: true };
     this.guests.set(id, guest);
     this.responses.set(id, {});
     return guest;
@@ -159,10 +169,30 @@ class TastingEvent {
     if (!this.responses.has(guestId)) {
       this.responses.set(guestId, {});
     }
-    this.responses.get(guestId)[bottleLetter] = {
-      ...response,
-      submittedAt: new Date().toISOString(),
-    };
+    const prev = this.responses.get(guestId)[bottleLetter];
+    const next = { ...response, submittedAt: new Date().toISOString() };
+
+    // Honest scoring: the first score is locked. A change made after the
+    // bottle was revealed is kept separately and shown as "revised after
+    // reveal". A change before the reveal is ignored.
+    const incoming = Number(response?.rating);
+    if (prev && prev.firstRating != null) {
+      next.firstRating = prev.firstRating;
+      next.firstRatedAt = prev.firstRatedAt;
+      next.rating = prev.firstRating;
+      next.revisedRating = prev.revisedRating ?? null;
+      next.revisedAfterReveal = !!prev.revisedAfterReveal;
+      const bottle = this.bottles.find((b) => b.letter === bottleLetter);
+      if (Number.isFinite(incoming) && incoming !== prev.firstRating && bottle?.revealed) {
+        next.revisedRating = incoming;
+        next.revisedAfterReveal = true;
+      }
+    } else if (Number.isFinite(incoming)) {
+      next.firstRating = incoming;
+      next.firstRatedAt = next.submittedAt;
+    }
+
+    this.responses.get(guestId)[bottleLetter] = next;
   }
 
   getResponse(guestId, bottleLetter) {
@@ -378,6 +408,7 @@ class TastingEvent {
       id: this.id,
       name: this.name,
       mode: this.mode,
+      settings: this.settings,
       status: this.status,
       inviteCode: this.inviteCode,
       currentBottleIndex: this.currentBottleIndex,

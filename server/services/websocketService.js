@@ -279,9 +279,8 @@ function sanitizeBottleForGuest(bottle, event) {
   return {
     letter: bottle.letter,
     noseNotePills: bottle._cachedPills.noseNotePills,
-    noseRealCount: bottle._cachedPills.noseRealCount,
     palateNotePills: bottle._cachedPills.palateNotePills,
-    palateRealCount: bottle._cachedPills.palateRealCount,
+    pickLimit: bottle._cachedPills.pickLimit,
     noseExtraOptions: bottle._cachedPills.noseExtraOptions,
     palateExtraOptions: bottle._cachedPills.palateExtraOptions,
     bottleOptions, // All bottle names for guessing

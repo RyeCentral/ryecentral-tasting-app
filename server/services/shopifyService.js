@@ -49,6 +49,48 @@ async function storefrontQuery(query, variables = {}) {
 
 // ── Product Queries ──────────────────────────────────────
 
+// handle -> { score, at }. Scores read from live product pages.
+const pageScoreCache = new Map();
+const PAGE_SCORE_TTL = 6 * 60 * 60 * 1000; // 6 hours
+
+/**
+ * Read the community (consensus) score shown on a live review page, e.g.
+ * aria-label="RyeCentral Consensus Score 3.7 out of 5".
+ */
+async function fetchPageCommunityScore(handle) {
+  const cached = pageScoreCache.get(handle);
+  if (cached && Date.now() - cached.at < PAGE_SCORE_TTL) return cached.score;
+  let score = null;
+  try {
+    const res = await fetch(`${PUBLIC_STORE_URL}/products/${handle}`);
+    if (res.ok) {
+      const html = await res.text();
+      const m = html.match(/Consensus Score\s+(\d(?:\.\d{1,2})?)\s*(?:out of|\/)\s*5/i)
+        || html.match(/rc-comm-big-score[^>]*>\s*(\d(?:\.\d{1,2})?)\s*</i);
+      if (m) score = parseFloat(m[1]);
+    }
+  } catch (err) {
+    console.warn('Community score page read failed for', handle, err.message);
+  }
+  pageScoreCache.set(handle, { score, at: Date.now() });
+  return score;
+}
+
+async function fillMissingCommunityScores(products) {
+  const todo = products.filter((p) => p?.community && (p.community.score == null || p.community.score === 0));
+  let i = 0;
+  const worker = async () => {
+    while (i < todo.length) {
+      const p = todo[i++];
+      const score = await fetchPageCommunityScore(p.handle);
+      if (score != null) p.community.score = score;
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  const filled = todo.filter((p) => p.community.score != null).length;
+  console.log(`Community score read from live pages for ${filled} of ${todo.length} products`);
+}
+
 /**
  * Fetch all review products (rye whiskey reviews on RyeCentral)
  */
@@ -786,6 +828,10 @@ async function getAllTastingProducts() {
         .filter(Boolean);
       if (extras.length) {
         console.log(`Added ${extras.length} products missing from Storefront GraphQL via REST`);
+        // REST has no metafields, and newer V2 pages render the community
+        // score from a metafield, so it isn't in body_html. Read it from the
+        // live product page instead (cached for hours).
+        await fillMissingCommunityScores(extras);
         allProducts = allProducts.concat(extras);
       }
     } catch (restErr) {

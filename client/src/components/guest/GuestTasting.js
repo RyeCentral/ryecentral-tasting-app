@@ -9,7 +9,9 @@ import OwnNotePicker from '../shared/OwnNotePicker';
 import wsService from '../../services/websocket';
 import usePreventPullToRefresh from '../../hooks/usePreventPullToRefresh';
 import { cleanPriceInput, cleanRatingInput, ratingToNumber } from '../../utils/numberInput';
-import { safeSession } from '../../services/safeStorage';
+import { safeSession, safeLocal } from '../../services/safeStorage';
+import TastingNotesField from '../shared/TastingNotesField';
+import { notesStatus } from '../../utils/reviewRules';
 
 const DEFAULT_FLAVOR_PROFILE = {
   sweetness: 5, ryeSpice: 5, herbalMint: 5, fruit: 5,
@@ -49,7 +51,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
   // Load persisted state from sessionStorage (survives page refresh)
   const loadPersisted = (field, fallback) => {
     try {
-      const stored = safeSession.getItem(storageKey);
+      const stored = safeLocal.getItem(storageKey) || safeSession.getItem(storageKey);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed[field] !== undefined) return parsed[field];
@@ -81,6 +83,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
   const [bottleGuess, setBottleGuess] = useState('');
   const [rating, setRating] = useState(4.0);
   const [freeNotes, setFreeNotes] = useState('');
+  const [showNotesError, setShowNotesError] = useState(false);
 
   // Store all bottle data for go-back editing
   const [allBottleData, setAllBottleData] = useState({}); // { letter: bottleData }
@@ -98,7 +101,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
   // Persist critical state to sessionStorage on every change
   useEffect(() => {
     try {
-      safeSession.setItem(storageKey, JSON.stringify({
+      safeLocal.setItem(storageKey, JSON.stringify({
         savedResponses,
         submitted,
         favoriteBottle,
@@ -239,19 +242,68 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
     setFlavorProfile((prev) => ({ ...prev, [key]: value }));
   };
 
+  // ── Draft autosave ──────────────────────────────────────
+  // Half-filled answers are saved on every change, so a phone that locks or
+  // reloads the page (switching apps, screen off) doesn't wipe them.
+  const draftKey = `${storageKey}_draft`;
+  const draftBottleLetter = viewingPrevBottle ? null : currentBottle?.letter;
+  const draftRestoredRef = useRef(null);
+  useEffect(() => {
+    // Editing an earlier bottle: forget which draft is loaded, so coming
+    // back restores the current bottle's draft instead of overwriting it
+    if (!draftBottleLetter) { draftRestoredRef.current = null; return; }
+    if (submitted[draftBottleLetter]) return;
+    if (draftRestoredRef.current !== draftBottleLetter) {
+      draftRestoredRef.current = draftBottleLetter;
+      try {
+        const d = JSON.parse(safeLocal.getItem(draftKey) || 'null');
+        if (d && d.letter === draftBottleLetter) {
+          setSelectedNose(d.selectedNose || []);
+          setSelectedPalate(d.selectedPalate || []);
+          setSelectedNoseOwn(d.selectedNoseOwn || []);
+          setSelectedPalateOwn(d.selectedPalateOwn || []);
+          setFlavorProfile({ ...DEFAULT_FLAVOR_PROFILE, ...(d.flavorProfile || {}) });
+          setPriceGuess(d.priceGuess || '');
+          setBottleGuess(d.bottleGuess || '');
+          setRating(d.rating ?? 4.0);
+          setFreeNotes(d.freeNotes || '');
+        }
+      } catch {}
+      return;
+    }
+    try {
+      safeLocal.setItem(draftKey, JSON.stringify({
+        letter: draftBottleLetter, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn,
+        flavorProfile, priceGuess, bottleGuess, rating, freeNotes,
+      }));
+    } catch {}
+  }, [draftKey, draftBottleLetter, submitted, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, bottleGuess, rating, freeNotes]);
+
   // Submit response
   const handleSubmit = () => {
     const bottle = viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle;
     if (!bottle) return;
+    if (!notesStatus(freeNotes).ok) {
+      setShowNotesError(true);
+      return;
+    }
+    setShowNotesError(false);
+    // The first score is locked: editing a bottle keeps the first score
+    // unless the bottle has been revealed (then it's a revision after reveal)
+    const firstScore = savedResponses[bottle.letter]?.rating;
+    const revealed = (event?.bottles || []).find((b) => b.letter === bottle.letter)?.revealed;
+    const ratingToSend = viewingPrevBottle && firstScore != null && !revealed ? firstScore : rating;
     wsService.send({
       type: 'guest:response',
       bottleLetter: bottle.letter,
-      response: toResponsePayload({ selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, bottleGuess, rating, freeNotes }),
+      response: toResponsePayload({ selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, bottleGuess, rating: ratingToSend, freeNotes }),
     });
     setSavedResponses((prev) => ({
       ...prev,
-      [bottle.letter]: { selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, bottleGuess, rating, freeNotes },
+      // Keep the first score locally too, so the lock survives more edits
+      [bottle.letter]: { selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, bottleGuess, rating: prev[bottle.letter]?.rating ?? ratingToSend, freeNotes },
     }));
+    if (!viewingPrevBottle) safeLocal.removeItem(draftKey);
     setSubmitted((prev) => ({ ...prev, [bottle.letter]: true }));
     if (viewingPrevBottle) {
       setViewingPrevBottle(null);
@@ -652,8 +704,8 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
               {activeBottle?.noseNotePills?.length > 0 && (
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Nose — What do you smell?</h3>
-                <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                  Community notes: {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || '?'} top flavors
+                <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', fontWeight: 600, marginBottom: 8 }}>
+                  Pick up to {activeBottle.pickLimit || 6} that you notice
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.noseNotePills.map((pill) => (
@@ -661,7 +713,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                         key={pill.text}
                         type="button"
                         onClick={() => {
-                      const limit = (viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.noseRealCount || 99;
+                      const limit = activeBottle.pickLimit || 6;
                       if (selectedNose.includes(pill.text) || selectedNose.length < limit) {
                         toggleNote('nose', pill.text);
                       }
@@ -699,8 +751,8 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
               {activeBottle?.palateNotePills?.length > 0 && (
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Palate — What do you taste?</h3>
-                <p style={{ fontSize: 12, color: 'var(--rc-orange)', fontWeight: 600, marginBottom: 8 }}>
-                  Community notes: {(viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || '?'} top flavors
+                <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', fontWeight: 600, marginBottom: 8 }}>
+                  Pick up to {activeBottle.pickLimit || 6} that you notice
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.palateNotePills.map((pill) => (
@@ -708,7 +760,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                         key={pill.text}
                         type="button"
                         onClick={() => {
-                      const limit = (viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle)?.palateRealCount || 99;
+                      const limit = activeBottle.pickLimit || 6;
                       if (selectedPalate.includes(pill.text) || selectedPalate.length < limit) {
                         toggleNote('palate', pill.text);
                       }
@@ -791,18 +843,31 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                     <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 4 }}>
                       Your Rating (out of 5)
                     </label>
-                    <input
-                      className="form-input"
-                      type="text"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      placeholder="e.g. 4.2"
-                      value={rating}
-                      onChange={(e) => setRating(cleanRatingInput(e.target.value))}
-                    />
-                    <span style={{ fontSize: 11, color: 'var(--rc-gray-500)', marginTop: 2, display: 'block' }}>
-                      Use decimals — 3.8, 4.2, etc.
-                    </span>
+                    {(() => {
+                      const locked = !!viewingPrevBottle && savedResponses[viewingPrevBottle]?.rating != null
+                        && !(event?.bottles || []).find((b) => b.letter === viewingPrevBottle)?.revealed;
+                      return (
+                        <>
+                          <input
+                            className="form-input"
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder="e.g. 4.2"
+                            value={locked ? savedResponses[viewingPrevBottle].rating : rating}
+                            disabled={locked}
+                            onChange={(e) => setRating(cleanRatingInput(e.target.value))}
+                          />
+                          <span style={{ fontSize: 11, color: 'var(--rc-gray-500)', marginTop: 2, display: 'block' }}>
+                            {locked
+                              ? 'Your first score is locked.'
+                              : viewingPrevBottle
+                                ? 'Changing it now shows as "revised after reveal" on your review.'
+                                : 'Use decimals — 3.8, 4.2, etc. Your first score is locked once you submit.'}
+                          </span>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -826,22 +891,13 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 )}
               </div>
 
-              {/* Free Notes */}
-              <div className="card" style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 4 }}>
-                  Free Notes (optional)
-                </label>
-                <textarea
-                  className="form-input"
-                  rows={3}
-                  placeholder="Any other thoughts on this pour..."
-                  value={freeNotes}
-                  onChange={(e) => setFreeNotes(e.target.value)}
-                  style={{ resize: 'vertical' }}
-                />
-              </div>
+              {/* The guest's own words (required) */}
+              <TastingNotesField value={freeNotes} onChange={setFreeNotes} showError={showNotesError} />
 
               {/* Submit */}
+              {showNotesError && (
+                <p className="error-msg" style={{ textAlign: 'center' }}>Add your tasting notes above (at least 2 sentences, 80 characters).</p>
+              )}
               <button className="btn btn-primary btn-lg btn-block" onClick={handleSubmit}>
                 Submit Tasting for Bottle {activeBottle?.letter || currentBottle?.letter}
               </button>

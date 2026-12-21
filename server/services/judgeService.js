@@ -15,6 +15,7 @@
  */
 
 const config = require('../config/env');
+const { disclosureLines, scoreLines, starRating } = require('./reviewPolicy');
 
 const JUDGE_ME_API = 'https://judge.me/api/v1';
 const SHOP_DOMAIN = config.SHOPIFY_STORE_DOMAIN; // mrmjjs-tu.myshopify.com
@@ -81,7 +82,7 @@ function generateReviewTitle(response, product) {
   }
 
   // Fallback
-  return `${sentiment} Rye — Blind Tasting Notes`;
+  return `${sentiment} Rye — Tasting Notes`;
 }
 
 // ── Body Generation ─────────────────────────────────────────────
@@ -101,41 +102,43 @@ function mergeNotes(picked, own) {
   return out;
 }
 
-function generateReviewBody(response, product, guestName) {
+/**
+ * Review body, top to bottom:
+ *   1. Disclosure (only what is true for this event, from the event settings)
+ *   2. "Score: 4.7 / 5" (the guest's own decimal score, locked at first submit)
+ *   3. The guest's own notes, exactly as typed (never generated or rewritten)
+ *   4. Nose / palate picks and the flavor sliders
+ *
+ * `notesOverride` is the guest's edit of their own notes on the preview
+ * screen. The disclosure and score lines can't be edited by the guest.
+ */
+function generateReviewBody(response, product, guestName, notesOverride) {
   const parts = [];
 
-  // Opening line
-  // Solo tastings aren't blind (the taster picks the bottle), so say what they are
-  parts.push(response._mode === 'solo'
-    ? `Solo tasting via the RyeCentral tasting app.`
-    : `Tasted blind at a RyeCentral home tasting event.`);
+  parts.push(disclosureLines(response._mode, response._settings).join('\n'));
+  parts.push(scoreLines(response).join('\n'));
+
+  const notes = (typeof notesOverride === 'string' ? notesOverride : response.freeNotes || '').trim();
+  if (notes) parts.push(notes);
 
   // Nose / palate notes: picked pills plus any the taster added themselves
   // ("+ Add note" — catalogue words only, never scored)
+  const picks = [];
   const nose = mergeNotes(response.noseNotes, response.noseOwnNotes);
-  if (nose.length) {
-    parts.push(`\nNose: ${nose.join(', ')}`);
-  }
-
+  if (nose.length) picks.push(`Nose: ${nose.join(', ')}`);
   const palate = mergeNotes(response.palateNotes, response.palateOwnNotes);
-  if (palate.length) {
-    parts.push(`Palate: ${palate.join(', ')}`);
-  }
+  if (palate.length) picks.push(`Palate: ${palate.join(', ')}`);
+  if (picks.length) parts.push(picks.join('\n'));
 
   // Flavor Profile
   const fp = response.flavorProfile || {};
   const fpEntries = Object.entries(fp).filter(([, v]) => v != null);
   if (fpEntries.length > 0) {
     const fpLines = fpEntries.map(([k, v]) => `${FLAVOR_LABELS[k] || k}: ${v}/10`);
-    parts.push(`\nFlavor Profile:\n${fpLines.join('\n')}`);
+    parts.push(`Flavor Profile:\n${fpLines.join('\n')}`);
   }
 
-  // Free notes
-  if (response.freeNotes?.trim()) {
-    parts.push(`\nAdditional Notes: ${response.freeNotes.trim()}`);
-  }
-
-  return parts.join('\n');
+  return parts.filter(Boolean).join('\n\n');
 }
 
 // ── Judge.me Product ID Lookup ──────────────────────────────────
@@ -177,10 +180,12 @@ async function getJudgeMeProductId(shopifyProductId, apiToken) {
  * @returns {Object} { success: bool, title, body, rating }
  */
 async function submitReview({ apiToken, response, product, guestName, guestEmail, rating, titleOverride, bodyOverride }) {
-  // Generate title and body (allow overrides from guest edits, then caller overrides)
+  // Title: the guest may edit it. Body: built here; the guest can only edit
+  // their own notes (response._editedNotes), never the disclosure or score.
   const title = titleOverride || response._editedTitle || generateReviewTitle(response, product);
-  const body = bodyOverride || response._editedBody || generateReviewBody(response, product, guestName);
-  const starRating = Math.round(rating || response.rating || 3);
+  const body = bodyOverride || generateReviewBody(response, product, guestName, response._editedNotes);
+  // Judge.me stars are whole numbers; the decimal score is in the body
+  const stars = rating != null ? Math.min(5, Math.max(1, Math.round(rating))) : starRating(response);
 
   // Get Judge.me internal product ID
   let judgeMeProductId;
@@ -207,7 +212,7 @@ async function submitReview({ apiToken, response, product, guestName, guestEmail
     platform: 'shopify',
     name: guestName,
     email: guestEmail,
-    rating: starRating,
+    rating: stars,
     title,
     body,
     // NOTE: Omitting cf_answers due to known Judge.me duplication bug.
@@ -250,7 +255,7 @@ async function submitReview({ apiToken, response, product, guestName, guestEmail
     success: true,
     title,
     body,
-    rating: starRating,
+    rating: stars,
     judgeMeProductId,
     result,
   };
@@ -262,7 +267,9 @@ function previewReview(response, product, guestName) {
   return {
     title: generateReviewTitle(response, product),
     body: generateReviewBody(response, product, guestName),
-    rating: Math.round(response.rating || 3),
+    notes: (response.freeNotes || '').trim(),
+    rating: starRating(response),
+    score: response.firstRating ?? response.rating ?? null,
   };
 }
 

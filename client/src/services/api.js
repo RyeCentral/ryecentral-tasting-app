@@ -112,10 +112,18 @@ export function refreshProducts() {
 
 // ── Events ───────────────────────────────────────────────
 
-export function createEvent(name, mode = 'group') {
+export function createEvent(name, mode = 'group', settings) {
   return request('/events', {
     method: 'POST',
-    body: JSON.stringify({ name, mode }),
+    body: JSON.stringify({ name, mode, settings }),
+  });
+}
+
+// What the review disclosure may say: { blind, freePour, labPoints, storeCredit }
+export function setEventSettings(eventId, settings) {
+  return request(`/events/${eventId}/settings`, {
+    method: 'POST',
+    body: JSON.stringify({ settings }),
   });
 }
 
@@ -208,10 +216,12 @@ export function calculateScores(eventId) {
 }
 
 // Guest join
-export function joinByCode(inviteCode, guestName, guestId = null) {
+// name: { firstName, lastName } for a new guest, or the saved "First L." name on rejoin
+export function joinByCode(inviteCode, name, guestId = null) {
+  const names = typeof name === 'object' && name ? name : { guestName: name };
   return request('/events/join-by-code', {
     method: 'POST',
-    body: JSON.stringify({ inviteCode, guestName, guestId }),
+    body: JSON.stringify({ inviteCode, guestId, ...names }),
   });
 }
 
@@ -228,10 +238,10 @@ export function previewReview(eventId, guestId, bottleLetter) {
   });
 }
 
-export function submitReview(eventId, { guestId, bottleLetter, guestEmail, editedTitle, editedBody }) {
+export function submitReview(eventId, { guestId, bottleLetter, guestEmail, firstName, lastName, editedTitle, editedNotes }) {
   return request(`/events/${eventId}/submit-review`, {
     method: 'POST',
-    body: JSON.stringify({ guestId, bottleLetter, guestEmail, editedTitle, editedBody }),
+    body: JSON.stringify({ guestId, bottleLetter, guestEmail, firstName, lastName, editedTitle, editedNotes }),
   });
 }
 

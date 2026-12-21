@@ -12,6 +12,15 @@ const { scheduleReminders, sendRemindersNow } = require('../services/reminderSer
 const { verifyAppToken } = require('../services/authService');
 const { ensureBottlePills } = require('../services/pillService');
 const { findProductByHandle } = require('../services/productCache');
+const {
+  validateReviewerName, isDisplayName, isStaffEmail, isValidEmail, validateNotes,
+} = require('../services/reviewPolicy');
+
+/** Read first/last name from a join request and build the "First L." name. */
+function nameFromBody(body) {
+  const v = validateReviewerName(body?.firstName, body?.lastName);
+  return v.ok ? v : null;
+}
 
 /**
  * Extract user email from JWT (optional — returns null if no valid token).
@@ -28,9 +37,9 @@ function getUserEmail(req) {
  * Create a new tasting event (stores creator's email for ownership)
  */
 router.post('/', (req, res) => {
-  const { name, mode } = req.body;
+  const { name, mode, settings } = req.body;
   const userEmail = getUserEmail(req);
-  const event = createEvent({ name, mode: mode || 'group', adminId: userEmail || 'admin' });
+  const event = createEvent({ name, mode: mode || 'group', adminId: userEmail || 'admin', settings });
   res.status(201).json({ event: event.toJSON('admin') });
 });
 
@@ -143,6 +152,17 @@ router.post('/:id/prizes', (req, res) => {
 });
 
 /**
+ * POST /api/events/:id/settings
+ * Host sets what the review disclosure may say: { blind, freePour, labPoints, storeCredit }
+ */
+router.post('/:id/settings', (req, res) => {
+  const event = getEvent(req.params.id);
+  if (!event) return res.status(404).json({ error: 'Event not found' });
+  event.setSettings(req.body.settings || req.body);
+  res.json({ event: event.toJSON('admin') });
+});
+
+/**
  * POST /api/events/:id/start
  * Start the tasting event
  */
@@ -183,10 +203,10 @@ router.post('/:id/join', (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
-  const { guestName } = req.body;
-  if (!guestName) return res.status(400).json({ error: 'Guest name is required' });
+  const n = nameFromBody(req.body);
+  if (!n) return res.status(400).json({ error: 'Please enter your first and last name.' });
 
-  const guest = event.addGuest(guestName);
+  const guest = event.addGuest(n.display, { firstName: n.first, lastName: n.last });
   res.json({ guest, event: event.toJSON('guest') });
 });
 
@@ -209,9 +229,11 @@ router.post('/join-by-code', (req, res) => {
     }
   }
 
-  if (!guestName) return res.status(400).json({ error: 'Guest name is required' });
+  // New guests must give a real first and last name; shown as "First L."
+  const n = nameFromBody(req.body) || (isDisplayName(guestName) ? { display: guestName.trim() } : null);
+  if (!n) return res.status(400).json({ error: 'Please enter your first and last name.' });
 
-  const guest = event.addGuest(guestName);
+  const guest = event.addGuest(n.display, { firstName: n.first, lastName: n.last });
   res.json({ guest, event: event.toJSON('guest') });
 });
 
@@ -232,8 +254,8 @@ router.post('/:id/solo-start', (req, res) => {
   if (existingGuests.length > 0 && event.status !== 'setup') {
     guest = existingGuests[0]; // Solo mode only has one guest
   } else {
-    const { guestName } = req.body;
-    guest = event.addGuest(guestName || 'Solo Taster');
+    // The reviewer's real name is asked on the review screen; never the email
+    guest = event.addGuest('Solo Taster');
     event.status = 'active';
     event.currentBottleIndex = 0;
   }
@@ -241,19 +263,19 @@ router.post('/:id/solo-start', (req, res) => {
   // Solo mode: generate pills and return ALL bottles with full product data (not blind)
   event.bottles.forEach((b) => ensureBottlePills(b));
 
+  // Community data stays on the server until the tasting is submitted
   const bottles = event.bottles.map((b) => ({
     letter: b.letter,
     revealed: b.revealed || false,
-    product: b.product,
+    product: b.product && event.status !== 'complete' ? { ...b.product, community: undefined } : b.product,
     noseNotePills: b._cachedPills.noseNotePills,
     palateNotePills: b._cachedPills.palateNotePills,
-    noseRealCount: b._cachedPills.noseRealCount,
-    palateRealCount: b._cachedPills.palateRealCount,
+    pickLimit: b._cachedPills.pickLimit,
     noseExtraOptions: b._cachedPills.noseExtraOptions,
     palateExtraOptions: b._cachedPills.palateExtraOptions,
   }));
 
-  res.json({ guest, bottles, event: event.toJSON('admin') });
+  res.json({ guest, bottles, event: { ...event.toJSON('admin'), bottles: undefined } });
 });
 
 /**
@@ -343,10 +365,11 @@ router.post('/:id/review-preview', (req, res) => {
   if (!bottle) return res.status(404).json({ error: 'Bottle not found' });
 
   const guest = event.guests.get(guestId);
-  const preview = previewReview({ ...response, _mode: event.mode }, bottle.product, guest?.name || 'Anonymous');
+  const preview = previewReview({ ...response, _mode: event.mode, _settings: event.settings }, bottle.product, guest?.name || '');
 
   res.json({
     preview,
+    reviewer: { firstName: guest?.firstName || '', lastName: guest?.lastName || '' },
     productTitle: bottle.product.title,
     bottleLetter,
   });
@@ -364,7 +387,7 @@ router.post('/:id/submit-review', async (req, res) => {
     return res.status(500).json({ error: 'Judge.me API token not configured' });
   }
 
-  const { guestId, bottleLetter, guestEmail, editedTitle, editedBody } = req.body;
+  const { guestId, bottleLetter, guestEmail, editedTitle, editedNotes, firstName, lastName } = req.body;
   const response = event.getResponse(guestId, bottleLetter);
   if (!response) return res.status(404).json({ error: 'No response found for this bottle' });
 
@@ -373,27 +396,44 @@ router.post('/:id/submit-review', async (req, res) => {
 
   const guest = event.guests.get(guestId);
 
+  // Reviewer name: always "First L." from a real first + last name
+  const n = validateReviewerName(firstName ?? guest?.firstName, lastName ?? guest?.lastName);
+  if (!n.ok) return res.status(400).json({ error: n.error, field: 'name' });
+
+  // Real email required (no made-up fallback), and no staff/shared accounts
+  const email = (guestEmail || '').trim().toLowerCase();
+  if (!isValidEmail(email)) return res.status(400).json({ error: 'Please enter your email address.', field: 'email' });
+  if (isStaffEmail(email)) {
+    return res.status(403).json({
+      error: 'Staff and shared RyeCentral accounts can\'t post public product reviews. Please use your personal email.',
+      field: 'email',
+    });
+  }
+
+  // The guest's own words are required, posted exactly as typed
+  const notes = typeof editedNotes === 'string' ? editedNotes : response.freeNotes;
+  const nv = validateNotes(notes);
+  if (!nv.ok) return res.status(400).json({ error: nv.error, field: 'notes' });
+
   try {
-    // Allow guest to override title/body from the preview
-    const modifiedResponse = editedTitle || editedBody
-      ? { ...response, _mode: event.mode, _editedTitle: editedTitle, _editedBody: editedBody }
-      : { ...response, _mode: event.mode };
+    const modifiedResponse = {
+      ...response,
+      _mode: event.mode,
+      _settings: event.settings,
+      _editedTitle: editedTitle || undefined,
+      _editedNotes: notes,
+    };
 
     const result = await submitReview({
       apiToken: config.JUDGEME_API_TOKEN,
       response: modifiedResponse,
       product: bottle.product,
-      guestName: guest?.name || 'Anonymous Taster',
-      guestEmail: guestEmail || `${guestId}@tasting.ryecentral.com`,
-      rating: response.rating,
+      guestName: n.display,
+      guestEmail: email,
     });
 
-    // If guest provided edited title/body, use those
-    if (editedTitle) result.title = editedTitle;
-    if (editedBody) result.body = editedBody;
-
-        // Track email and review submission for reminder system
-    event.setGuestEmail(guestId, guestEmail);
+    // Track email and review submission for reminder system
+    event.setGuestEmail(guestId, email);
     event.markReviewSubmitted(guestId, bottleLetter);
 
     res.json(result);
@@ -437,12 +477,21 @@ router.post('/:id/feedback', async (req, res) => {
 
   // Submit as a product-level Judge.me review on the "Home Rye Whiskey Tasting Experience" product
   // This makes reviews visible via the Judge.me widget on the tasting event pages
-  if (config.JUDGEME_API_TOKEN) {
+  // Public review only with a real "First L." name and a non-staff email
+  const nameWords = (hostName || '').trim().split(/\s+/);
+  const hostN = validateReviewerName(nameWords[0], nameWords.slice(1).join(' '));
+  const hostEmailOk = isValidEmail(hostEmail) && !isStaffEmail(hostEmail);
+  if (!hostN.ok || !hostEmailOk) {
+    console.log('Host feedback kept private (no real first + last name, or staff/missing email)');
+  }
+
+  if (config.JUDGEME_API_TOKEN && hostN.ok && hostEmailOk) {
     try {
       const reviewTitle = `Home Tasting Event: ${event.name}`;
+      const kind = event.settings?.blind ? 'a blind rye whiskey tasting event' : 'a rye whiskey tasting event';
       const reviewBody = comment
-        ? `Hosted a blind rye whiskey tasting event "${event.name}" using the RyeCentral Home Tasting App.\n\n${comment}`
-        : `Hosted a blind rye whiskey tasting event "${event.name}" using the RyeCentral Home Tasting App.`;
+        ? `Hosted ${kind} "${event.name}" using the RyeCentral Home Tasting App.\n\n${comment}`
+        : `Hosted ${kind} "${event.name}" using the RyeCentral Home Tasting App.`;
 
       const tastingProduct = {
         id: 'gid://shopify/Product/9929296216312',
@@ -451,8 +500,8 @@ router.post('/:id/feedback', async (req, res) => {
 
       await submitReview({
         apiToken: config.JUDGEME_API_TOKEN,
-        guestName: hostName || 'Tasting Host',
-        guestEmail: hostEmail || `host-${req.params.id}@tasting.ryecentral.com`,
+        guestName: hostN.display,
+        guestEmail: hostEmail.trim().toLowerCase(),
         response: { rating },
         product: tastingProduct,
         titleOverride: reviewTitle,

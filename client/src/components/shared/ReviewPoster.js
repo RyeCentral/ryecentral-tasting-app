@@ -9,9 +9,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { previewReview, submitReview } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { nameError, displayName, notesStatus, NOTES_PROMPT } from '../../utils/reviewRules';
 
 export default function ReviewPoster({ eventId, guestId, bottles, onAllPosted }) {
   const { customer } = useAuth();
+  // Reviewer name, asked right under the email. Shown as "First L.".
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const nameProblem = nameError(firstName, lastName);
   const [previews, setPreviews] = useState({});
   const [editing, setEditing] = useState({});
   const [editingLetter, setEditingLetter] = useState(null);
@@ -39,6 +44,9 @@ export default function ReviewPoster({ eventId, guestId, bottles, onAllPosted })
               ? { ...data.preview, productTitle: data.productTitle }
               : null,
           }));
+          // Group guests gave their name at join: pre-fill it
+          if (data.reviewer?.firstName) setFirstName((f) => f || data.reviewer.firstName);
+          if (data.reviewer?.lastName) setLastName((l) => l || data.reviewer.lastName);
         })
         .catch(() => {
           setPreviews((prev) => ({ ...prev, [bottle.letter]: null }));
@@ -56,6 +64,18 @@ export default function ReviewPoster({ eventId, guestId, bottles, onAllPosted })
   const handleSubmitAll = async () => {
     if (!email) {
       setBulkError('Please enter your email address to post reviews.');
+      return;
+    }
+    if (nameProblem) {
+      setBulkError(nameProblem);
+      return;
+    }
+    const shortNotes = revealedBottles.find(
+      (b) => !submitted[b.letter] && previews[b.letter] && !notesStatus(editing[b.letter]?.notes ?? previews[b.letter].notes).ok
+    );
+    if (shortNotes) {
+      setEditingLetter(shortNotes.letter);
+      setBulkError(`Bottle ${shortNotes.letter}: your notes need at least 2 sentences and 80 characters. Tap Edit to add more.`);
       return;
     }
     const unsubmitted = revealedBottles.filter(
@@ -79,8 +99,10 @@ export default function ReviewPoster({ eventId, guestId, bottles, onAllPosted })
           guestId,
           bottleLetter: letter,
           guestEmail: email,
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
           editedTitle: edits.title || undefined,
-          editedBody: edits.body || undefined,
+          editedNotes: edits.notes ?? undefined,
         });
         setSubmitted((prev) => ({ ...prev, [letter]: true }));
       } catch (err) {
@@ -141,6 +163,34 @@ export default function ReviewPoster({ eventId, guestId, bottles, onAllPosted })
                 />
                 <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', marginTop: 4 }}>
                   Used for Judge.me reviewer identity only
+                </p>
+
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <input
+                    className="form-input"
+                    type="text"
+                    placeholder="First name"
+                    autoComplete="given-name"
+                    aria-label="First name"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    style={{ flex: 1, minWidth: 0, textAlign: 'center', fontSize: 16, padding: '10px 12px' }}
+                  />
+                  <input
+                    className="form-input"
+                    type="text"
+                    placeholder="Last name"
+                    autoComplete="family-name"
+                    aria-label="Last name"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    style={{ flex: 1, minWidth: 0, textAlign: 'center', fontSize: 16, padding: '10px 12px' }}
+                  />
+                </div>
+                <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.7)', marginTop: 4 }}>
+                  {displayName(firstName, lastName)
+                    ? <>Your review will show as <strong>{displayName(firstName, lastName)}</strong></>
+                    : 'Name shown on your review: first name and last initial'}
                 </p>
               </div>
 
@@ -298,35 +348,40 @@ export default function ReviewPoster({ eventId, guestId, bottles, onAllPosted })
                         </div>
                         <div style={{ marginBottom: 8 }}>
                           <label style={{ fontWeight: 600, fontSize: 12, color: 'var(--rc-gray-500)', marginBottom: 4, display: 'block' }}>
-                            Review Body
+                            Your Notes (your own words, posted as written)
                           </label>
+                          <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', margin: '0 0 6px' }}>{NOTES_PROMPT}</p>
                           <textarea
                             className="form-input"
-                            rows={8}
-                            value={edits.body ?? preview.body}
-                            onChange={(e) => handleEdit(bottle.letter, 'body', e.target.value)}
+                            rows={6}
+                            value={edits.notes ?? preview.notes ?? ''}
+                            onChange={(e) => handleEdit(bottle.letter, 'notes', e.target.value)}
                             style={{ fontSize: 16, lineHeight: 1.5, resize: 'vertical' }}
                           />
+                          {(() => {
+                            const st = notesStatus(edits.notes ?? preview.notes);
+                            return (
+                              <div style={{ fontSize: 11, marginTop: 2, color: st.ok ? 'var(--rc-green)' : 'var(--rc-red)' }}>
+                                {st.ok ? '✓ Looks good' : `At least 2 sentences and 80 characters (${st.chars}/80)`}
+                              </div>
+                            );
+                          })()}
                         </div>
                         <div style={{ marginBottom: 8 }}>
                           <label style={{ fontWeight: 600, fontSize: 12, color: 'var(--rc-gray-500)', marginBottom: 4, display: 'block' }}>
-                            Stars
+                            Full review as it will appear
                           </label>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            {[1, 2, 3, 4, 5].map((star) => (
-                              <button
-                                key={star}
-                                type="button"
-                                onClick={() => handleEdit(bottle.letter, 'rating', star)}
-                                style={{
-                                  background: 'none', border: 'none', cursor: 'pointer', fontSize: 28, padding: '2px 4px', minWidth: 40, minHeight: 40,
-                                  color: star <= (edits.rating ?? preview.rating ?? 3) ? 'var(--rc-orange)' : 'var(--rc-gray-300)',
-                                }}
-                              >
-                                ★
-                              </button>
-                            ))}
-                          </div>
+                          <pre style={{
+                            whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13, lineHeight: 1.45, margin: 0,
+                            padding: 10, borderRadius: 8, background: 'var(--rc-gray-100)', color: 'var(--rc-gray-700)',
+                          }}>
+                            {edits.notes != null && preview.notes
+                              ? preview.body.replace(preview.notes, edits.notes.trim())
+                              : preview.body}
+                          </pre>
+                          <p style={{ fontSize: 11, color: 'var(--rc-gray-500)', margin: '4px 0 0' }}>
+                            The first lines (how you tasted it, what RyeCentral provided, and your score) are added automatically and can't be edited.
+                          </p>
                         </div>
                       </div>
                     )}
@@ -342,7 +397,8 @@ export default function ReviewPoster({ eventId, guestId, bottles, onAllPosted })
                             const ed = editing[bottle.letter] || {};
                             submitReview(eventId, {
                               guestId, bottleLetter: bottle.letter, guestEmail: email,
-                              editedTitle: ed.title || undefined, editedBody: ed.body || undefined,
+                              firstName: firstName.trim(), lastName: lastName.trim(),
+                              editedTitle: ed.title || undefined, editedNotes: ed.notes ?? undefined,
                             })
                               .then(() => setSubmitted((prev) => ({ ...prev, [bottle.letter]: true })))
                               .catch((err) => setErrors((prev) => ({ ...prev, [bottle.letter]: err.message })))

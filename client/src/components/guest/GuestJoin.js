@@ -4,6 +4,7 @@ import TopBar from '../shared/TopBar';
 import * as api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { safeLocal } from '../../services/safeStorage';
+import { nameError, displayName } from '../../utils/reviewRules';
 
 const SESSION_KEY = 'rc_tasting_session';
 
@@ -22,9 +23,13 @@ function saveSession(data) {
 export default function GuestJoin() {
   const { inviteCode: urlCode } = useParams();
   const navigate = useNavigate();
-  const { customer } = useAuth();
+  useAuth();
   const [code, setCode] = useState(urlCode || '');
-  const [name, setName] = useState(customer?.displayName || customer?.firstName || '');
+  // Real first + last name, shown on reviews as "First L.". Never pre-filled
+  // from the login email (that is how email prefixes ended up on reviews).
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const nameProblem = nameError(firstName, lastName);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(!!urlCode); // Check for saved session if we have a code
@@ -61,11 +66,12 @@ export default function GuestJoin() {
 
   const handleJoin = async (e) => {
     e.preventDefault();
-    if (!code.trim() || !name.trim()) return;
+    if (!code.trim()) return;
+    if (nameProblem) { setError(nameProblem); return; }
     setLoading(true);
     setError('');
     try {
-      const result = await api.joinByCode(code.trim().toUpperCase(), name.trim());
+      const result = await api.joinByCode(code.trim().toUpperCase(), { firstName: firstName.trim(), lastName: lastName.trim() });
       const eventId = result.event.id;
       const guestId = result.guest.id;
       const guestName = encodeURIComponent(result.guest.name);
@@ -76,6 +82,8 @@ export default function GuestJoin() {
         eventId,
         guestId,
         guestName: result.guest.name,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
       });
 
       navigate(`/tasting/${eventId}?guestId=${guestId}&name=${guestName}`);
@@ -133,24 +141,43 @@ export default function GuestJoin() {
                   autoFocus={!urlCode}
                 />
               </div>
-              <div className="form-group">
-                <label htmlFor="name">Your Name</label>
-                <input
-                  id="name"
-                  className="form-input"
-                  type="text"
-                  placeholder="What should we call you?"
-                  autoComplete="given-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  autoFocus={!!urlCode}
-                />
+              <div className="form-grid-2">
+                <div className="form-group">
+                  <label htmlFor="firstName">First name</label>
+                  <input
+                    id="firstName"
+                    className="form-input"
+                    type="text"
+                    placeholder="e.g. Alan"
+                    autoComplete="given-name"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    autoFocus={!!urlCode}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="lastName">Last name</label>
+                  <input
+                    id="lastName"
+                    className="form-input"
+                    type="text"
+                    placeholder="e.g. Light"
+                    autoComplete="family-name"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                  />
+                </div>
               </div>
+              <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', marginTop: -8, marginBottom: 12 }}>
+                {displayName(firstName, lastName)
+                  ? <>Your reviews will show as <strong>{displayName(firstName, lastName)}</strong></>
+                  : 'Your reviews show your first name and last initial, e.g. "Alan L."'}
+              </p>
               {error && <p className="error-msg">{error}</p>}
               <button
                 className="btn btn-primary btn-lg btn-block"
                 type="submit"
-                disabled={loading || !code.trim() || !name.trim()}
+                disabled={loading || !code.trim() || !!nameProblem}
               >
                 {loading ? 'Joining...' : 'Join Tasting'}
               </button>
