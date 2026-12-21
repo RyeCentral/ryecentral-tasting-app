@@ -49,18 +49,20 @@ async function storefrontQuery(query, variables = {}) {
 
 // ── Product Queries ──────────────────────────────────────
 
-// handle -> { score, at }. Scores read from live product pages.
-const pageScoreCache = new Map();
-const PAGE_SCORE_TTL = 6 * 60 * 60 * 1000; // 6 hours
+// handle -> { score, tags, at }. Read from live product pages.
+const pageDataCache = new Map();
+const PAGE_DATA_TTL = 6 * 60 * 60 * 1000; // 6 hours
 
 /**
- * Read the community (consensus) score shown on a live review page, e.g.
- * aria-label="RyeCentral Consensus Score 3.7 out of 5".
+ * Read what a live review page shows from its metafields:
+ *  - the community (consensus) score, e.g. aria-label "RyeCentral Consensus Score 3.7 out of 5"
+ *  - the top flavor tags (rc-strip-tag), which come from profile_flavor_notes
  */
-async function fetchPageCommunityScore(handle) {
-  const cached = pageScoreCache.get(handle);
-  if (cached && Date.now() - cached.at < PAGE_SCORE_TTL) return cached.score;
+async function fetchPageCommunityData(handle) {
+  const cached = pageDataCache.get(handle);
+  if (cached && Date.now() - cached.at < PAGE_DATA_TTL) return cached;
   let score = null;
+  let tags = [];
   try {
     const res = await fetch(`${PUBLIC_STORE_URL}/products/${handle}`);
     if (res.ok) {
@@ -68,27 +70,41 @@ async function fetchPageCommunityScore(handle) {
       const m = html.match(/Consensus Score\s+(\d(?:\.\d{1,2})?)\s*(?:out of|\/)\s*5/i)
         || html.match(/rc-comm-big-score[^>]*>\s*(\d(?:\.\d{1,2})?)\s*</i);
       if (m) score = parseFloat(m[1]);
+      const strip = html.match(/class="rc-strip-tags">([\s\S]*?)<\/div>/i);
+      if (strip) {
+        tags = [...strip[1].matchAll(/rc-strip-tag">([^<]+)</g)]
+          .map((t) => t[1].trim().toLowerCase())
+          .filter(Boolean);
+      }
     }
   } catch (err) {
-    console.warn('Community score page read failed for', handle, err.message);
+    console.warn('Community data page read failed for', handle, err.message);
   }
-  pageScoreCache.set(handle, { score, at: Date.now() });
-  return score;
+  const entry = { score, tags, at: Date.now() };
+  pageDataCache.set(handle, entry);
+  return entry;
 }
 
-async function fillMissingCommunityScores(products) {
-  const todo = products.filter((p) => p?.community && (p.community.score == null || p.community.score === 0));
+/**
+ * Products missing from the Storefront channel come from REST, which has no
+ * metafields: their score was 0 and their palate notes were guessed from the
+ * prose (e.g. "creamy"). Use what the live page shows instead.
+ */
+async function fillFromLivePages(products) {
+  const todo = products.filter((p) => p?.community && p.handle);
   let i = 0;
+  let filledScore = 0;
+  let filledTags = 0;
   const worker = async () => {
     while (i < todo.length) {
       const p = todo[i++];
-      const score = await fetchPageCommunityScore(p.handle);
-      if (score != null) p.community.score = score;
+      const d = await fetchPageCommunityData(p.handle);
+      if (d.score != null && !p.community.score) { p.community.score = d.score; filledScore++; }
+      if (d.tags.length) { p.community.palateNotes = d.tags; filledTags++; }
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  const filled = todo.filter((p) => p.community.score != null).length;
-  console.log(`Community score read from live pages for ${filled} of ${todo.length} products`);
+  console.log(`Live pages: score for ${filledScore}, flavor tags for ${filledTags} of ${todo.length} REST products`);
 }
 
 /**
@@ -829,9 +845,9 @@ async function getAllTastingProducts() {
       if (extras.length) {
         console.log(`Added ${extras.length} products missing from Storefront GraphQL via REST`);
         // REST has no metafields, and newer V2 pages render the community
-        // score from a metafield, so it isn't in body_html. Read it from the
-        // live product page instead (cached for hours).
-        await fillMissingCommunityScores(extras);
+        // score and top flavors from metafields, so they aren't in body_html.
+        // Read them from the live product page instead (cached for hours).
+        await fillFromLivePages(extras);
         allProducts = allProducts.concat(extras);
       }
     } catch (restErr) {
