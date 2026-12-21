@@ -865,7 +865,9 @@ async function getAllTastingProducts() {
 
     // Fallback: REST endpoint (no metafield data — nose notes will use prose extraction)
     const restProducts = await getCollectionProductsREST();
-    return restProducts.map(transformToTastingProduct).filter(Boolean);
+    const products = restProducts.map(transformToTastingProduct).filter(Boolean);
+    await fillFromLivePages(products);
+    return products;
   }
 }
 
