@@ -91,7 +91,7 @@ async function fetchPageCommunityData(handle) {
  * prose (e.g. "creamy"). Use what the live page shows instead.
  */
 async function fillFromLivePages(products) {
-  const todo = products.filter((p) => p?.community && p.handle);
+  const todo = products.filter((p) => p?.community && p.handle && (!p.community.score || !p.community.palateFromMetafield));
   let i = 0;
   let filledScore = 0;
   let filledTags = 0;
@@ -784,6 +784,7 @@ function transformToTastingProduct(shopifyProduct) {
       ratingCount: communityRatingCount,
       noseNotes,       // Array of keyword strings for pill-box game
       palateNotes,     // Array of keyword strings for pill-box game
+      palateFromMetafield: metafieldFlavorNotes.length > 0,
       noseProse: tastingNotes.nose,     // Full prose description
       palateProse: tastingNotes.palate, // Full prose description
       finishProse: tastingNotes.finish, // Full prose description
@@ -830,6 +831,9 @@ async function getAllTastingProducts() {
     }
 
     console.log(`Fetched ${allProducts.length} products via Storefront GraphQL (with metafields)`);
+    // Some products can come back without their metafields (seen on the live
+    // server: 63 newer reviews). Fill those from the live page further down.
+    const missingMeta = allProducts.filter((p) => p?.community && (!p.community.score || !p.community.palateFromMetafield));
 
     // The Storefront API only returns products published to its own channel,
     // so newer reviews can be missing from it (Sep 2026: 136 of 185). Top the
@@ -842,6 +846,7 @@ async function getAllTastingProducts() {
         .filter((p) => p.handle && !seen.has(p.handle))
         .map(transformToTastingProduct)
         .filter(Boolean);
+      if (missingMeta.length) await fillFromLivePages(missingMeta);
       if (extras.length) {
         console.log(`Added ${extras.length} products missing from Storefront GraphQL via REST`);
         // REST has no metafields, and newer V2 pages render the community
