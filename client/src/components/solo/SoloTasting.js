@@ -27,6 +27,7 @@ import { cleanPriceInput, cleanRatingInput, ratingToNumber } from '../../utils/n
 import { safeSession, safeLocal } from '../../services/safeStorage';
 import TastingNotesField from '../shared/TastingNotesField';
 import { notesStatus, communityNotesLine } from '../../utils/reviewRules';
+import ScoreCheck from '../shared/ScoreCheck';
 
 // Every bottle's score box starts at 4.0 (a string, so it shows as "4.0", not "4")
 const DEFAULT_RATING = '4.0';
@@ -73,6 +74,10 @@ export default function SoloTasting({ eventId }) {
   const [rating, setRating] = useState(DEFAULT_RATING);
   const [freeNotes, setFreeNotes] = useState('');
   const [showNotesError, setShowNotesError] = useState(false);
+  // Score check: has the taster touched (or confirmed) the score for this bottle?
+  const [ratingTouched, setRatingTouched] = useState(false);
+  const [askScore, setAskScore] = useState(false);
+  const ratingInputRef = useRef(null);
 
   // Completion state
   const [phase, setPhase] = useState('tasting'); // 'tasting' | 'complete'
@@ -162,6 +167,8 @@ export default function SoloTasting({ eventId }) {
     setFlavorProfile({ ...DEFAULT_FLAVOR_PROFILE });
     setPriceGuess('');
     setRating(DEFAULT_RATING);
+    setRatingTouched(false);
+    setAskScore(false);
     setFreeNotes('');
   }, []);
 
@@ -179,7 +186,7 @@ export default function SoloTasting({ eventId }) {
   };
 
   // Submit response for current bottle
-  const handleSubmit = async () => {
+  const handleSubmit = async (confirmed) => {
     const bottle = editingBottle
       ? bottles.find((b) => b.letter === editingBottle)
       : bottles[currentIndex];
@@ -192,6 +199,12 @@ export default function SoloTasting({ eventId }) {
     // The first score is locked once submitted
     const firstScore = savedResponses[bottle.letter]?.rating;
     const ratingToSend = editingBottle && firstScore != null ? firstScore : rating;
+    // First submit with the score left at the starting 4.0: ask before posting it
+    if (firstScore == null && confirmed !== true && !ratingTouched && ratingToNumber(rating) === ratingToNumber(DEFAULT_RATING)) {
+      setAskScore(true);
+      return;
+    }
+    setAskScore(false);
 
     setSubmitting(true);
     const response = {
@@ -265,6 +278,7 @@ export default function SoloTasting({ eventId }) {
           setFlavorProfile({ ...DEFAULT_FLAVOR_PROFILE, ...(d.flavorProfile || {}) });
           setPriceGuess(d.priceGuess || '');
           setRating(d.rating ?? DEFAULT_RATING);
+          setRatingTouched(!!d.ratingTouched);
           setFreeNotes(d.freeNotes || '');
         }
       } catch {}
@@ -273,10 +287,10 @@ export default function SoloTasting({ eventId }) {
     try {
       safeLocal.setItem(draftKey, JSON.stringify({
         letter: draftLetter, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn,
-        flavorProfile, priceGuess, rating, freeNotes,
+        flavorProfile, priceGuess, rating, ratingTouched, freeNotes,
       }));
     } catch {}
-  }, [draftKey, draftLetter, savedResponses, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, rating, freeNotes]);
+  }, [draftKey, draftLetter, savedResponses, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, rating, ratingTouched, freeNotes]);
 
   // Load a previous bottle's saved responses into the form for editing
   const loadPreviousBottle = (letter) => {
@@ -720,7 +734,8 @@ type="text"
                         placeholder="e.g. 4.2"
                         value={locked ? savedResponses[editingBottle].rating : rating}
                         disabled={locked}
-                        onChange={(e) => setRating(cleanRatingInput(e.target.value))}
+                        ref={ratingInputRef}
+                            onChange={(e) => { setRating(cleanRatingInput(e.target.value)); setRatingTouched(true); setAskScore(false); }}
                       />
                       <span style={{ fontSize: 11, color: 'var(--rc-gray-500)', marginTop: 2, display: 'block' }}>
                         {locked ? 'Your first score is locked.' : 'Use decimals — 3.8, 4.2, etc. Your first score is locked once you submit.'}
@@ -739,9 +754,16 @@ type="text"
           )}
 
           {/* Submit */}
+          {askScore && (
+            <ScoreCheck
+              score={DEFAULT_RATING}
+              onConfirm={() => { setRatingTouched(true); handleSubmit(true); }}
+              onChange={() => { setAskScore(false); if (ratingInputRef.current) { ratingInputRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); ratingInputRef.current.focus(); } }}
+            />
+          )}
           <button
             className="btn btn-primary btn-lg btn-block"
-            onClick={handleSubmit}
+            onClick={() => handleSubmit()}
             disabled={submitting}
             style={{ marginBottom: 32 }}
           >

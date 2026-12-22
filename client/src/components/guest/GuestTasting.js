@@ -12,6 +12,7 @@ import { cleanPriceInput, cleanRatingInput, ratingToNumber } from '../../utils/n
 import { safeSession, safeLocal } from '../../services/safeStorage';
 import TastingNotesField from '../shared/TastingNotesField';
 import { notesStatus, communityNotesLine } from '../../utils/reviewRules';
+import ScoreCheck from '../shared/ScoreCheck';
 
 // Every bottle's score box starts at 4.0 (a string, so it shows as "4.0", not "4")
 const DEFAULT_RATING = '4.0';
@@ -87,6 +88,10 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
   const [rating, setRating] = useState(DEFAULT_RATING);
   const [freeNotes, setFreeNotes] = useState('');
   const [showNotesError, setShowNotesError] = useState(false);
+  // Score check: has the taster touched (or confirmed) the score for this bottle?
+  const [ratingTouched, setRatingTouched] = useState(false);
+  const [askScore, setAskScore] = useState(false);
+  const ratingInputRef = useRef(null);
 
   // Store all bottle data for go-back editing
   const [allBottleData, setAllBottleData] = useState({}); // { letter: bottleData }
@@ -229,6 +234,8 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
     setPriceGuess('');
     setBottleGuess('');
     setRating(DEFAULT_RATING);
+    setRatingTouched(false);
+    setAskScore(false);
     setFreeNotes('');
   }, []);
 
@@ -269,6 +276,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
           setPriceGuess(d.priceGuess || '');
           setBottleGuess(d.bottleGuess || '');
           setRating(d.rating ?? DEFAULT_RATING);
+          setRatingTouched(!!d.ratingTouched);
           setFreeNotes(d.freeNotes || '');
         }
       } catch {}
@@ -277,13 +285,13 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
     try {
       safeLocal.setItem(draftKey, JSON.stringify({
         letter: draftBottleLetter, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn,
-        flavorProfile, priceGuess, bottleGuess, rating, freeNotes,
+        flavorProfile, priceGuess, bottleGuess, rating, ratingTouched, freeNotes,
       }));
     } catch {}
-  }, [draftKey, draftBottleLetter, submitted, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, bottleGuess, rating, freeNotes]);
+  }, [draftKey, draftBottleLetter, submitted, selectedNose, selectedPalate, selectedNoseOwn, selectedPalateOwn, flavorProfile, priceGuess, bottleGuess, rating, ratingTouched, freeNotes]);
 
   // Submit response
-  const handleSubmit = () => {
+  const handleSubmit = (confirmed) => {
     const bottle = viewingPrevBottle ? allBottleData[viewingPrevBottle] : currentBottle;
     if (!bottle) return;
     if (!notesStatus(freeNotes).ok) {
@@ -296,6 +304,12 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
     const firstScore = savedResponses[bottle.letter]?.rating;
     const revealed = (event?.bottles || []).find((b) => b.letter === bottle.letter)?.revealed;
     const ratingToSend = viewingPrevBottle && firstScore != null && !revealed ? firstScore : rating;
+    // First submit with the score left at the starting 4.0: ask before posting it
+    if (firstScore == null && confirmed !== true && !ratingTouched && ratingToNumber(rating) === ratingToNumber(DEFAULT_RATING)) {
+      setAskScore(true);
+      return;
+    }
+    setAskScore(false);
     wsService.send({
       type: 'guest:response',
       bottleLetter: bottle.letter,
@@ -859,7 +873,8 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                             placeholder="e.g. 4.2"
                             value={locked ? savedResponses[viewingPrevBottle].rating : rating}
                             disabled={locked}
-                            onChange={(e) => setRating(cleanRatingInput(e.target.value))}
+                            ref={ratingInputRef}
+                            onChange={(e) => { setRating(cleanRatingInput(e.target.value)); setRatingTouched(true); setAskScore(false); }}
                           />
                           <span style={{ fontSize: 11, color: 'var(--rc-gray-500)', marginTop: 2, display: 'block' }}>
                             {locked
@@ -901,7 +916,14 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
               {showNotesError && (
                 <p className="error-msg" style={{ textAlign: 'center' }}>Add your tasting notes above (at least 2 sentences, 80 characters).</p>
               )}
-              <button className="btn btn-primary btn-lg btn-block" onClick={handleSubmit}>
+              {askScore && (
+                <ScoreCheck
+                  score={DEFAULT_RATING}
+                  onConfirm={() => { setRatingTouched(true); handleSubmit(true); }}
+                  onChange={() => { setAskScore(false); if (ratingInputRef.current) { ratingInputRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); ratingInputRef.current.focus(); } }}
+                />
+              )}
+              <button className="btn btn-primary btn-lg btn-block" onClick={() => handleSubmit()}>
                 Submit Tasting for Bottle {activeBottle?.letter || currentBottle?.letter}
               </button>
             </div>
