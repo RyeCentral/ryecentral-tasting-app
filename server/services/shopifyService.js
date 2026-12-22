@@ -100,7 +100,8 @@ async function fillFromLivePages(products) {
       const p = todo[i++];
       const d = await fetchPageCommunityData(p.handle);
       if (d.score != null && !p.community.score) { p.community.score = d.score; filledScore++; }
-      if (d.tags.length) { p.community.palateNotes = d.tags; filledTags++; }
+      // The page's top-flavor tags are rendered from profile_flavor_notes
+      if (d.tags.length) { p.community.palateNotes = d.tags; p.community.palateFromMetafield = true; filledTags++; }
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
@@ -785,6 +786,7 @@ function transformToTastingProduct(shopifyProduct) {
       noseNotes,       // Array of keyword strings for pill-box game
       palateNotes,     // Array of keyword strings for pill-box game
       palateFromMetafield: metafieldFlavorNotes.length > 0,
+      noseFromMetafield: metafieldNoseNotes.length > 0,
       noseProse: tastingNotes.nose,     // Full prose description
       palateProse: tastingNotes.palate, // Full prose description
       finishProse: tastingNotes.finish, // Full prose description

@@ -11,7 +11,7 @@ import usePreventPullToRefresh from '../../hooks/usePreventPullToRefresh';
 import { cleanPriceInput, cleanRatingInput, ratingToNumber } from '../../utils/numberInput';
 import { safeSession, safeLocal } from '../../services/safeStorage';
 import TastingNotesField from '../shared/TastingNotesField';
-import { notesStatus } from '../../utils/reviewRules';
+import { notesStatus, communityNotesLine } from '../../utils/reviewRules';
 
 const DEFAULT_FLAVOR_PROFILE = {
   sweetness: 5, ryeSpice: 5, herbalMint: 5, fruit: 5,
@@ -705,7 +705,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Nose — What do you smell?</h3>
                 <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', fontWeight: 600, marginBottom: 8 }}>
-                  Pick up to {activeBottle.pickLimit || 6} that you notice
+                  {communityNotesLine(activeBottle.noseCommunityCount)}
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.noseNotePills.map((pill) => (
@@ -752,7 +752,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, marginBottom: 4 }}>Palate — What do you taste?</h3>
                 <p style={{ fontSize: 12, color: 'var(--rc-gray-500)', fontWeight: 600, marginBottom: 8 }}>
-                  Pick up to {activeBottle.pickLimit || 6} that you notice
+                  {communityNotesLine(activeBottle.palateCommunityCount)}
                 </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {activeBottle.palateNotePills.map((pill) => (

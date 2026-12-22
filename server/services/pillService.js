@@ -150,15 +150,26 @@ function buildFixedPills() {
  * WebSocket (group) and REST (solo) flows.
  *
  * Honest scoring (Dec 2026): every bottle gets the SAME fixed list of generic
- * descriptors, in the same order. No community notes, no "N are real" counts,
- * so nothing on screen hints at the community's answer before the guest
- * submits. Scoring still compares picks with the community notes afterwards.
+ * descriptors, in the same order. The only community hint is how many top
+ * notes the community recorded for the bottle (from its metafields), never
+ * which ones. Scoring still compares picks with the community notes afterwards.
  */
+function communityCounts(bottle) {
+  const c = (bottle && bottle.product && bottle.product.community) || {};
+  // Only notes that come from the product's metafields count (never prose guesses)
+  return {
+    noseCommunityCount: c.noseFromMetafield ? (c.noseNotes || []).length : 0,
+    palateCommunityCount: c.palateFromMetafield ? (c.palateNotes || []).length : 0,
+  };
+}
+
 function ensureBottlePills(bottle) {
-  if (bottle._cachedPills && bottle._cachedPills.fixed) return;
+  if (bottle._cachedPills && bottle._cachedPills.fixed && bottle._cachedPills.noseCommunityCount !== undefined) return;
   const pills = buildFixedPills();
   bottle._cachedPills = {
     fixed: true,
+    // How many top notes the community recorded (count only, never which ones)
+    ...communityCounts(bottle),
     noseNotePills: pills,
     palateNotePills: pills,
     pickLimit: PILL_PICK_LIMIT,

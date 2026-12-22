@@ -45,3 +45,10 @@ export function displayName(first, last) {
   if (!f || !l) return '';
   return `${f.charAt(0).toUpperCase()}${f.slice(1)} ${l.charAt(0).toUpperCase()}.`;
 }
+
+// Hint above the pill boxes: how many top notes the community recorded for
+// this bottle (from its Shopify metafields). Count only, never which ones.
+export function communityNotesLine(count) {
+  if (!count) return 'Community notes: none recorded yet for this bottle';
+  return `Community notes: ${count} top flavor${count === 1 ? '' : 's'}`;
+}
