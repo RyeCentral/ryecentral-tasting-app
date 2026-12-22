@@ -28,6 +28,9 @@ import { safeSession, safeLocal } from '../../services/safeStorage';
 import TastingNotesField from '../shared/TastingNotesField';
 import { notesStatus, communityNotesLine } from '../../utils/reviewRules';
 
+// Every bottle's score box starts at 4.0 (a string, so it shows as "4.0", not "4")
+const DEFAULT_RATING = '4.0';
+
 const DEFAULT_FLAVOR_PROFILE = {
   sweetness: 5, ryeSpice: 5, herbalMint: 5, fruit: 5,
   oakVanilla: 5, body: 5, heat: 5, finishLength: 5,
@@ -67,7 +70,7 @@ export default function SoloTasting({ eventId }) {
   const [selectedPalateOwn, setSelectedPalateOwn] = useState([]);
   const [flavorProfile, setFlavorProfile] = useState({ ...DEFAULT_FLAVOR_PROFILE });
   const [priceGuess, setPriceGuess] = useState('');
-  const [rating, setRating] = useState(4.0);
+  const [rating, setRating] = useState(DEFAULT_RATING);
   const [freeNotes, setFreeNotes] = useState('');
   const [showNotesError, setShowNotesError] = useState(false);
 
@@ -158,7 +161,7 @@ export default function SoloTasting({ eventId }) {
     setSelectedPalateOwn([]);
     setFlavorProfile({ ...DEFAULT_FLAVOR_PROFILE });
     setPriceGuess('');
-    setRating(4.0);
+    setRating(DEFAULT_RATING);
     setFreeNotes('');
   }, []);
 
@@ -261,7 +264,7 @@ export default function SoloTasting({ eventId }) {
           setSelectedPalateOwn(d.selectedPalateOwn || []);
           setFlavorProfile({ ...DEFAULT_FLAVOR_PROFILE, ...(d.flavorProfile || {}) });
           setPriceGuess(d.priceGuess || '');
-          setRating(d.rating ?? 4.0);
+          setRating(d.rating ?? DEFAULT_RATING);
           setFreeNotes(d.freeNotes || '');
         }
       } catch {}
@@ -285,7 +288,7 @@ export default function SoloTasting({ eventId }) {
     setSelectedPalateOwn(saved.selectedPalateOwn || []);
     setFlavorProfile({ ...DEFAULT_FLAVOR_PROFILE, ...(saved.flavorProfile || {}) });
     setPriceGuess(saved.priceGuess || '');
-    setRating(saved.rating || 4.0);
+    setRating(saved.rating || DEFAULT_RATING);
     setFreeNotes(saved.freeNotes || '');
     setEditingBottle(letter);
     setShowResetTips(false);
