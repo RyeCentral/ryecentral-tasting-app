@@ -35,7 +35,7 @@ export default function AdminSetup() {
   const [mode, setMode] = useState(location.state?.mode === 'solo' ? 'solo' : 'group'); // 'group' | 'solo'
   const [eventName, setEventName] = useState('');
   // What guests' public reviews may say about this event. Only tick what is true.
-  const [settings, setSettings] = useState({ blind: false, freePour: false, labPoints: false, storeCredit: false });
+  const [settings, setSettings] = useState({ blind: false });
   const toggleSetting = (key) => setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
   const [event, setEvent] = useState(null);
   const [selectedProducts, setSelectedProducts] = useState([]);
@@ -282,12 +282,9 @@ export default function AdminSetup() {
                   )}
                   {mode !== 'solo' && (
                     <div className="form-group">
-                      <label>Guests' reviews will say… (tick only what is true)</label>
+                      <label>Guests' reviews will say… (tick only if true)</label>
                       {[
                         ['blind', 'Bottles are poured blind (guests don\'t know which is which)'],
-                        ['freePour', 'RyeCentral provides the pours free'],
-                        ['labPoints', 'Reviewers earn RyeCentral Lab points'],
-                        ['storeCredit', 'Reviewers get a $10 store credit for their first review'],
                       ].map(([key, label]) => (
                         <label key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 14, fontWeight: 400, margin: '6px 0', cursor: 'pointer' }}>
                           <input type="checkbox" checked={settings[key]} onChange={() => toggleSetting(key)} style={{ width: 20, height: 20, marginTop: 1, flexShrink: 0 }} />
@@ -295,15 +292,7 @@ export default function AdminSetup() {
                         </label>
                       ))}
                       <div style={{ fontSize: 12, color: 'var(--rc-gray-500)', marginTop: 6, whiteSpace: 'pre-line', background: 'var(--rc-gray-100)', borderRadius: 8, padding: 8 }}>
-                        {[
-                          settings.blind ? 'Tasted blind at a RyeCentral tasting event.' : 'Tasted at a RyeCentral tasting event.',
-                          [
-                            settings.freePour ? 'Free pour provided by RyeCentral.' : '',
-                            (settings.labPoints || settings.storeCredit)
-                              ? `Reviewers earn ${[settings.labPoints && 'RyeCentral Lab points', settings.storeCredit && 'a $10 store credit for their first review'].filter(Boolean).join(' and ')}.`
-                              : '',
-                          ].filter(Boolean).join(' '),
-                        ].filter(Boolean).join('\n')}
+                        {settings.blind ? 'Tasted blind at a RyeCentral tasting event.' : 'Tasted at a RyeCentral tasting event.'}
                       </div>
                     </div>
                   )}

@@ -111,8 +111,11 @@ function validateNotes(text) {
 
 // ── Disclosure ───────────────────────────────────────────────────
 
-const DEFAULT_GROUP_SETTINGS = { blind: false, freePour: false, labPoints: false, storeCredit: false };
-const DEFAULT_SOLO_SETTINGS = { blind: false, freePour: false, labPoints: false, storeCredit: false };
+// Only "blind" is set per event. Incentives (free pours, Lab points, review
+// coupons) are disclosed by Judge.me's own review badges, because the host
+// can't always know them when the event is set up.
+const DEFAULT_GROUP_SETTINGS = { blind: false };
+const DEFAULT_SOLO_SETTINGS = { blind: false };
 
 function normaliseSettings(input, mode) {
   const base = mode === 'solo' ? DEFAULT_SOLO_SETTINGS : DEFAULT_GROUP_SETTINGS;
@@ -127,8 +130,8 @@ function normaliseSettings(input, mode) {
 }
 
 /**
- * Disclosure lines for the top of the review body. Only the parts that are
- * true for this event (from the host's event settings).
+ * Disclosure line for the top of the review body: blind or not (host's
+ * event setting). Incentive disclosure is left to Judge.me's badges.
  */
 function disclosureLines(mode, settings) {
   const s = normaliseSettings(settings, mode);
@@ -138,14 +141,6 @@ function disclosureLines(mode, settings) {
   } else {
     lines.push(s.blind ? 'Tasted blind at a RyeCentral tasting event.' : 'Tasted at a RyeCentral tasting event.');
   }
-
-  const parts = [];
-  if (s.freePour) parts.push('Free pour provided by RyeCentral.');
-  const earns = [];
-  if (s.labPoints) earns.push('RyeCentral Lab points');
-  if (s.storeCredit) earns.push('a $10 store credit for their first review');
-  if (earns.length) parts.push(`Reviewers earn ${earns.join(' and ')}.`);
-  if (parts.length) lines.push(parts.join(' '));
   return lines;
 }
 

@@ -21,7 +21,7 @@ class TastingEvent {
     this.status = 'setup'; // setup | active | scoring | complete | ended
 
     // What the review disclosure may say for this event (set by the host):
-    // { blind, freePour, labPoints, storeCredit }
+    // { blind }
     this.settings = normaliseSettings(settings, this.mode);
 
     // Bottles selected by admin (array of transformed tasting products)

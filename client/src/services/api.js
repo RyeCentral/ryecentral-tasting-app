@@ -119,7 +119,7 @@ export function createEvent(name, mode = 'group', settings) {
   });
 }
 
-// What the review disclosure may say: { blind, freePour, labPoints, storeCredit }
+// What the review disclosure may say: { blind }
 export function setEventSettings(eventId, settings) {
   return request(`/events/${eventId}/settings`, {
     method: 'POST',

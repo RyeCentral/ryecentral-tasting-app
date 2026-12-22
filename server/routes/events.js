@@ -153,7 +153,7 @@ router.post('/:id/prizes', (req, res) => {
 
 /**
  * POST /api/events/:id/settings
- * Host sets what the review disclosure may say: { blind, freePour, labPoints, storeCredit }
+ * Host sets what the review disclosure may say: { blind }
  */
 router.post('/:id/settings', (req, res) => {
   const event = getEvent(req.params.id);
