@@ -67,7 +67,6 @@ const NOTE_META = {
   'sandalwood': { emoji: '🪵', desc: 'Soft, creamy, exotic woodiness' },
 };
 
-const { GENERIC_PILLS, PILL_PICK_LIMIT, reachablePills } = require('./reviewPolicy');
 
 function getNoteMeta(text) {
   const key = text.toLowerCase();
@@ -105,22 +104,56 @@ const ALL_POSSIBLE_NOTES = [
 // (Kevin, Oct 2026: "+5 on whatever the real count is", so 10-11 in most cases).
 const DECOY_COUNT = 5;
 
+// Groups of notes that are the same flavour under different names. A decoy is
+// never drawn from the same group as a real note, so "black pepper" can't sit
+// next to a real "Pepper".
+const NEAR_DUPLICATE_GROUPS = [
+  ['pepper', 'black pepper', 'white pepper', 'cracked pepper'],
+  ['citrus', 'citrus zest', 'orange peel', 'orange zest', 'candied orange', 'lemon peel', 'lemon zest'],
+  ['chocolate', 'dark chocolate', 'cocoa', 'cacao'],
+  ['oak', 'toasted oak', 'charred oak', 'char', 'charred wood', 'tannic oak'],
+  ['rye spice', 'spicy rye'],
+  ['cherry', 'dark cherry', 'black cherry'],
+  ['dried fruit', 'raisin', 'dried raisin', 'fig', 'dried fig', 'date', 'dark fruit'],
+  ['stone fruit', 'peach', 'apricot', 'plum'],
+  ['grain', 'cereal', 'bread', 'rye bread', 'toasted bread', 'corn'],
+  ['smoke', 'campfire smoke'],
+  ['mint', 'peppermint', 'spearmint'],
+  ['nutty', 'walnut', 'almond', 'pecan', 'hazelnut'],
+  ['anise', 'licorice'],
+  ['grass', 'fresh cut grass'],
+  ['floral', 'rose', 'honeysuckle'],
+  ['caramel', 'toffee', 'butterscotch'],
+  ['brown sugar', 'molasses'],
+  ['wood', 'cedar', 'sandalwood'],
+];
+
+function nearDuplicate(a, b) {
+  a = a.toLowerCase(); b = b.toLowerCase();
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  return NEAR_DUPLICATE_GROUPS.some((g) => g.includes(a) && g.includes(b));
+}
+
+function titleCase(text) {
+  return String(text).trim().replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
+/**
+ * The bottle's real community notes (exact Shopify metafield names) mixed
+ * with random decoys, shuffled. All pills look the same: nothing marks which
+ * are real until the taster submits.
+ */
 function buildPillBoxNotes(realNotes) {
-  const allPossibleNotes = ALL_POSSIBLE_NOTES;
-
-  const realSet = new Set(realNotes.map((n) => n.toLowerCase()));
-  const available = allPossibleNotes.filter((n) => !realSet.has(n));
-
-  const decoyCount = Math.min(DECOY_COUNT, available.length);
-
-  const decoys = shuffleArray(available).slice(0, decoyCount);
-
-  const allNotes = [
-    ...realNotes.map((text) => ({ text: text.toLowerCase(), emoji: getNoteMeta(text).emoji, desc: getNoteMeta(text).desc })),
-    ...decoys.map((text) => ({ text: text.toLowerCase(), emoji: getNoteMeta(text).emoji, desc: getNoteMeta(text).desc })),
-  ];
-
-  return { pills: shuffleArray(allNotes), realCount: realNotes.length };
+  const real = [...new Set((realNotes || []).map(titleCase))];
+  const available = ALL_POSSIBLE_NOTES.filter((n) => !real.some((r) => nearDuplicate(r, n)));
+  const decoys = [];
+  for (const n of shuffleArray(available)) {
+    if (decoys.length >= DECOY_COUNT) break;
+    if (decoys.some((d) => nearDuplicate(d, n))) continue; // no two decoys from one group either
+    decoys.push(titleCase(n));
+  }
+  const pill = (text) => ({ text, emoji: getNoteMeta(text).emoji, desc: getNoteMeta(text).desc });
+  return { pills: shuffleArray([...real, ...decoys].map(pill)), realCount: real.length };
 }
 
 /**
@@ -133,49 +166,31 @@ function buildExtraOptions(pills) {
   const shown = new Set((pills || []).map((p) => p.text.toLowerCase()));
   return ALL_POSSIBLE_NOTES
     .filter((n) => !shown.has(n))
+    .map(titleCase)
     .sort()
     .map((text) => ({ text, emoji: getNoteMeta(text).emoji, desc: getNoteMeta(text).desc }));
 }
 
 /**
- * Ensure a bottle has cached pills (nose + palate). Used by both
- * WebSocket (group) and REST (solo) flows. Idempotent — only generates once.
+ * Ensure a bottle has its pill boxes (nose + palate), generated once per
+ * bottle and cached, so a taster who leaves and comes back sees the same
+ * pills. Real notes come only from the product's metafields
+ * (profile_nose_notes / profile_flavor_notes), never guessed from prose.
  */
-function buildFixedPills() {
-  return GENERIC_PILLS.map((text) => ({ text, emoji: getNoteMeta(text).emoji, desc: getNoteMeta(text).desc }));
-}
-
-/**
- * Ensure a bottle has its pill boxes (nose + palate). Used by both
- * WebSocket (group) and REST (solo) flows.
- *
- * Honest scoring (Dec 2026): every bottle gets the SAME fixed list of generic
- * descriptors, in the same order. The only community hint is how many top
- * notes the community recorded for the bottle (from its metafields), never
- * which ones. Scoring still compares picks with the community notes afterwards.
- */
-function communityCounts(bottle) {
-  const c = (bottle && bottle.product && bottle.product.community) || {};
-  // Only notes that come from the product's metafields count (never prose guesses)
-  return {
-    // counted as distinct pills a guest can pick (synonyms merged)
-    noseCommunityCount: c.noseFromMetafield ? reachablePills(c.noseNotes).length : 0,
-    palateCommunityCount: c.palateFromMetafield ? reachablePills(c.palateNotes).length : 0,
-  };
-}
-
 function ensureBottlePills(bottle) {
-  if (bottle._cachedPills && bottle._cachedPills.fixed && bottle._cachedPills.noseCommunityCount !== undefined) return;
-  const pills = buildFixedPills();
+  if (bottle._cachedPills && bottle._cachedPills.v === 2) return;
+  const c = (bottle.product && bottle.product.community) || {};
+  const nose = buildPillBoxNotes(c.noseFromMetafield ? c.noseNotes : []);
+  const palate = buildPillBoxNotes(c.palateFromMetafield ? c.palateNotes : []);
   bottle._cachedPills = {
-    fixed: true,
-    // How many top notes the community recorded (count only, never which ones)
-    ...communityCounts(bottle),
-    noseNotePills: pills,
-    palateNotePills: pills,
-    pickLimit: PILL_PICK_LIMIT,
-    noseExtraOptions: buildExtraOptions(pills),
-    palateExtraOptions: buildExtraOptions(pills),
+    v: 2,
+    noseNotePills: nose.pills,
+    palateNotePills: palate.pills,
+    // "Community notes: N top flavors" and the pick limit for each box
+    noseCommunityCount: nose.realCount,
+    palateCommunityCount: palate.realCount,
+    noseExtraOptions: buildExtraOptions(nose.pills),
+    palateExtraOptions: buildExtraOptions(palate.pills),
   };
 }
 
@@ -186,4 +201,5 @@ module.exports = {
   getNoteMeta,
   shuffleArray,
   NOTE_META,
+  nearDuplicate,
 };

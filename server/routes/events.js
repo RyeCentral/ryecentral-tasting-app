@@ -270,7 +270,6 @@ router.post('/:id/solo-start', (req, res) => {
     product: b.product && event.status !== 'complete' ? { ...b.product, community: undefined } : b.product,
     noseNotePills: b._cachedPills.noseNotePills,
     palateNotePills: b._cachedPills.palateNotePills,
-    pickLimit: b._cachedPills.pickLimit,
     noseCommunityCount: b._cachedPills.noseCommunityCount,
     palateCommunityCount: b._cachedPills.palateCommunityCount,
     noseExtraOptions: b._cachedPills.noseExtraOptions,

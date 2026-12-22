@@ -280,7 +280,6 @@ function sanitizeBottleForGuest(bottle, event) {
     letter: bottle.letter,
     noseNotePills: bottle._cachedPills.noseNotePills,
     palateNotePills: bottle._cachedPills.palateNotePills,
-    pickLimit: bottle._cachedPills.pickLimit,
     noseCommunityCount: bottle._cachedPills.noseCommunityCount,
     palateCommunityCount: bottle._cachedPills.palateCommunityCount,
     noseExtraOptions: bottle._cachedPills.noseExtraOptions,

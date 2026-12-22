@@ -144,59 +144,6 @@ function disclosureLines(mode, settings) {
   return lines;
 }
 
-// ── Note pills ───────────────────────────────────────────────────
-
-// One fixed list for every bottle (not the bottle's community notes)
-const GENERIC_PILLS = [
-  'caramel', 'vanilla', 'honey', 'brown sugar', 'baking spice', 'cinnamon',
-  'black pepper', 'rye spice', 'mint', 'herbal', 'dill', 'cherry',
-  'dried fruit', 'citrus zest', 'apple', 'oak', 'leather', 'tobacco',
-  'dark chocolate', 'grain',
-];
-
-// Community notes (Shopify metafield names) that are the same thing as one of
-// the fixed pills, worded differently. Used only for the "Community notes: N"
-// count and for scoring; guests still see the same 20 pills. True synonyms
-// only. To undo, empty this map.
-const PILL_SYNONYMS = {
-  'pepper': 'black pepper',
-  'spicy rye': 'rye spice',
-  'citrus': 'citrus zest',
-  'orange peel': 'citrus zest',
-  'orange zest': 'citrus zest',
-  'lemon peel': 'citrus zest',
-  'lemon zest': 'citrus zest',
-  'chocolate': 'dark chocolate',
-  'cocoa': 'dark chocolate',
-  'toasted oak': 'oak',
-  'charred oak': 'oak',
-  'dark cherry': 'cherry',
-  'black cherry': 'cherry',
-  'raisin': 'dried fruit',
-  'dried raisin': 'dried fruit',
-  'dried fig': 'dried fruit',
-  'cereal': 'grain',
-  'peppermint': 'mint',
-  'spearmint': 'mint',
-  'green apple': 'apple',
-  'baked apple': 'apple',
-  'tobacco leaf': 'tobacco',
-};
-
-/** The fixed pill a community note can be found under, or null. */
-function pillFor(note) {
-  const n = String(note || '').trim().toLowerCase();
-  if (GENERIC_PILLS.includes(n)) return n;
-  const mapped = PILL_SYNONYMS[n];
-  return mapped && GENERIC_PILLS.includes(mapped) ? mapped : null;
-}
-
-/** Distinct pills a guest can actually pick for these community notes. */
-function reachablePills(notes) {
-  return [...new Set((notes || []).map(pillFor).filter(Boolean))];
-}
-const PILL_PICK_LIMIT = 6;
-
 // ── Score ────────────────────────────────────────────────────────
 
 function formatScore(n) {
@@ -224,9 +171,6 @@ function starRating(response) {
 }
 
 module.exports = {
-  PILL_SYNONYMS,
-  pillFor,
-  reachablePills,
   validateReviewerName,
   isDisplayName,
   isStaffEmail,
@@ -238,8 +182,6 @@ module.exports = {
   NOTES_PROMPT,
   normaliseSettings,
   disclosureLines,
-  GENERIC_PILLS,
-  PILL_PICK_LIMIT,
   scoreLines,
   starRating,
   formatScore,

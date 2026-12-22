@@ -713,7 +713,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                         key={pill.text}
                         type="button"
                         onClick={() => {
-                      const limit = activeBottle.pickLimit || 6;
+                      const limit = activeBottle.noseCommunityCount || 6;
                       if (selectedNose.includes(pill.text) || selectedNose.length < limit) {
                         toggleNote('nose', pill.text);
                       }
@@ -760,7 +760,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                         key={pill.text}
                         type="button"
                         onClick={() => {
-                      const limit = activeBottle.pickLimit || 6;
+                      const limit = activeBottle.palateCommunityCount || 6;
                       if (selectedPalate.includes(pill.text) || selectedPalate.length < limit) {
                         toggleNote('palate', pill.text);
                       }
