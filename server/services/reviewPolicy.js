@@ -171,6 +171,7 @@ const PILL_SYNONYMS = {
   'toasted oak': 'oak',
   'charred oak': 'oak',
   'dark cherry': 'cherry',
+  'black cherry': 'cherry',
   'raisin': 'dried fruit',
   'dried raisin': 'dried fruit',
   'dried fig': 'dried fruit',
