@@ -6,7 +6,7 @@
  */
 
 const { v4: uuidv4 } = require('uuid');
-const { normaliseSettings } = require('../services/reviewPolicy');
+const { normaliseSettings, reachablePills, pillFor } = require('../services/reviewPolicy');
 
 // In-memory store
 const events = new Map();
@@ -291,13 +291,16 @@ class TastingEvent {
   }
 
   _scoreNotes(userNotes, communityNotes, maxPoints) {
-    if (!communityNotes.length) return 0;
-    const communitySet = new Set(communityNotes.map((n) => n.toLowerCase()));
+    // Compare as pills, so "Pepper" in the metafield matches the "black pepper" pill
+    const community = reachablePills(communityNotes);
+    if (!community.length) return 0;
+    communityNotes = community;
+    const communitySet = new Set(community);
     let correct = 0;
     let incorrect = 0;
 
     userNotes.forEach((note) => {
-      if (communitySet.has(note.toLowerCase())) {
+      if (communitySet.has(pillFor(note) || String(note).toLowerCase())) {
         correct++;
       } else {
         incorrect++;

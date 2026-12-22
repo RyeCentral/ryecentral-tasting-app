@@ -67,7 +67,7 @@ const NOTE_META = {
   'sandalwood': { emoji: '🪵', desc: 'Soft, creamy, exotic woodiness' },
 };
 
-const { GENERIC_PILLS, PILL_PICK_LIMIT } = require('./reviewPolicy');
+const { GENERIC_PILLS, PILL_PICK_LIMIT, reachablePills } = require('./reviewPolicy');
 
 function getNoteMeta(text) {
   const key = text.toLowerCase();
@@ -158,8 +158,9 @@ function communityCounts(bottle) {
   const c = (bottle && bottle.product && bottle.product.community) || {};
   // Only notes that come from the product's metafields count (never prose guesses)
   return {
-    noseCommunityCount: c.noseFromMetafield ? (c.noseNotes || []).length : 0,
-    palateCommunityCount: c.palateFromMetafield ? (c.palateNotes || []).length : 0,
+    // counted as distinct pills a guest can pick (synonyms merged)
+    noseCommunityCount: c.noseFromMetafield ? reachablePills(c.noseNotes).length : 0,
+    palateCommunityCount: c.palateFromMetafield ? reachablePills(c.palateNotes).length : 0,
   };
 }
 
