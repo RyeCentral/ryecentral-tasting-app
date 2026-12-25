@@ -886,6 +886,61 @@ const icons = {
       <line x1="8" y1="10" x2="8" y2="14" stroke={C.brown} strokeWidth="1" />
     </svg>
   ),
+  grape: (sz) => (
+    <svg width={sz} height={sz} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Bunch of grapes */}
+      <circle cx="5" cy="6.5" r="2" fill={C.berry} />
+      <circle cx="8" cy="6" r="2" fill="#7A1F3D" />
+      <circle cx="11" cy="6.5" r="2" fill={C.berry} />
+      <circle cx="6.5" cy="9.5" r="2" fill="#7A1F3D" />
+      <circle cx="9.5" cy="9.5" r="2" fill={C.berry} />
+      <circle cx="8" cy="12.5" r="2" fill="#7A1F3D" />
+      <path d="M8 4 Q8 2.5 9.5 1.5" stroke={C.darkGreen} strokeWidth="1" fill="none" />
+    </svg>
+  ),
+
+  strawberry: (sz) => (
+    <svg width={sz} height={sz} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Strawberry with leaves and seeds */}
+      <path d="M3 6 Q8 3.5 13 6 Q13 11 8 15 Q3 11 3 6Z" fill={C.berry} />
+      <path d="M8 6 L4.5 4 L7 4 L8 2 L9 4 L11.5 4Z" fill={C.green} />
+      <circle cx="6" cy="8" r="0.5" fill={C.cream} />
+      <circle cx="10" cy="8" r="0.5" fill={C.cream} />
+      <circle cx="8" cy="10.5" r="0.5" fill={C.cream} />
+    </svg>
+  ),
+
+  'root beer': (sz) => (
+    <svg width={sz} height={sz} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Mug with foam */}
+      <rect x="3" y="5" width="8" height="9" rx="1" fill={C.brown} />
+      <path d="M11 7 Q14 7 14 9.5 Q14 12 11 12" stroke={C.cream} strokeWidth="1.2" fill="none" />
+      <circle cx="4.5" cy="4.5" r="1.7" fill={C.cream} />
+      <circle cx="7" cy="4" r="1.9" fill={C.cream} />
+      <circle cx="9.5" cy="4.5" r="1.7" fill={C.cream} />
+    </svg>
+  ),
+
+  'black tea': (sz) => (
+    <svg width={sz} height={sz} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Tea cup */}
+      <path d="M3 7 L12 7 Q12 13 7.5 13 Q3 13 3 7Z" fill={C.cream} />
+      <ellipse cx="7.5" cy="7" rx="4.5" ry="1.3" fill={C.warmRed} />
+      <path d="M12 8 Q14.5 8 13.5 10 Q13 11 11.3 11" stroke={C.cream} strokeWidth="1" fill="none" />
+      <path d="M6 4.5 Q5.5 3.5 6 2.5 M9 4.5 Q8.5 3.5 9 2.5" stroke={C.smoke} strokeWidth="0.7" fill="none" />
+    </svg>
+  ),
+
+  'sea salt': (sz) => (
+    <svg width={sz} height={sz} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Salt crystals */}
+      <path d="M3 9 L6 7.5 L9 9 L9 12 L6 13.5 L3 12Z" fill={C.white} />
+      <path d="M6 7.5 L9 9 L9 12 L6 10.5Z" fill={C.cream} />
+      <path d="M8 4 L10.5 2.8 L13 4 L13 6.5 L10.5 7.7 L8 6.5Z" fill={C.white} />
+      <path d="M10.5 2.8 L13 4 L13 6.5 L10.5 5.3Z" fill={C.cream} />
+      <circle cx="12" cy="11" r="1" fill={C.white} />
+    </svg>
+  ),
 };
 
 // Fallback icon for notes without a specific icon

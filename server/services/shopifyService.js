@@ -13,6 +13,7 @@
  */
 
 const config = require('../config/env');
+const { familiesIn, hintsIn, namedIn } = require('./fairNotes');
 
 const STOREFRONT_API_URL = `https://${config.SHOPIFY_STORE_DOMAIN}/api/2025-01/graphql.json`;
 const PUBLIC_STORE_URL = `https://${config.SHOPIFY_PUBLIC_DOMAIN}`;
@@ -321,6 +322,17 @@ function extractAfterLabel(html, label) {
     }
   }
   return null;
+}
+
+/** The words of a review page: no styles, scripts, tags or alt text. */
+function readReviewText(html) {
+  return String(html || '')
+    .replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&(?:rsquo|#39|#8217);/g, "'")
+    .replace(/\s+/g, ' ');
 }
 
 /**
@@ -734,6 +746,10 @@ function transformToTastingProduct(shopifyProduct) {
 
   const quickFacts = parseQuickFacts(html);
 
+  // Flavour families the review itself mentions, so the pill boxes never offer
+  // one of them as a wrong note
+  const reviewText = readReviewText(html);
+
   // Extract individual note keywords for the pill-box game
 
     // Extract flavor notes from profile_flavor_notes metafield (priority source for palate pills)
@@ -791,6 +807,9 @@ function transformToTastingProduct(shopifyProduct) {
       palateProse: tastingNotes.palate, // Full prose description
       finishProse: tastingNotes.finish, // Full prose description
       flavorProfile,
+      reviewFamilies: familiesIn(reviewText),
+      reviewHints: hintsIn(reviewText),
+      reviewNamed: namedIn(reviewText),
     },
 
     // Product details
@@ -886,4 +905,5 @@ module.exports = {
   parseCommunityScore,
   parseQuickFacts,
   extractNoteKeywords,
+  readReviewText,
 };

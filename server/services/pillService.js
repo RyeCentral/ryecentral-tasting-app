@@ -5,6 +5,8 @@
  * Pills are cached on the bottle object to prevent refresh-cheating.
  */
 
+const { WRONG_NOTES, NEIGHBOURS, familiesIn, namedIn, outside } = require('./fairNotes');
+
 // Emoji icons and descriptions for tasting note pills
 const NOTE_META = {
   'caramel': { emoji: '🍮', desc: 'Rich, sweet, buttery burnt sugar' },
@@ -64,6 +66,14 @@ const NOTE_META = {
   'sage': { emoji: '🌿', desc: 'Earthy, slightly peppery herb with musky aroma' },
   'eucalyptus': { emoji: '🌿', desc: 'Menthol-forward, medicinal cooling sensation' },
   'cedar': { emoji: '🪵', desc: 'Aromatic wood, pencil shavings, dry' },
+  'coffee': { emoji: '☕', desc: 'Roasted, bitter, dark-brewed' },
+  'black tea': { emoji: '🍵', desc: 'Dry, brisk, brewed leaves' },
+  'pine': { emoji: '🌲', desc: 'Resin, evergreen needles' },
+  'grape': { emoji: '🍇', desc: 'Juicy, sweet, purple fruit' },
+  'sea salt': { emoji: '🧂', desc: 'Briny, savory, mineral' },
+  'root beer': { emoji: '🍺', desc: 'Sassafras, sweet root soda' },
+  'strawberry': { emoji: '🍓', desc: 'Bright, sweet red berry' },
+  'peanut': { emoji: '🥜', desc: 'Roasted, earthy, savory nut' },
   'sandalwood': { emoji: '🪵', desc: 'Soft, creamy, exotic woodiness' },
 };
 
@@ -83,7 +93,7 @@ function shuffleArray(arr) {
 }
 
 /**
- * Mix real community notes with random decoy notes.
+ * Mix real community notes with wrong notes.
  * Returns { pills: [...], realCount: N }
  * Pills contain { text, emoji, desc } — isDecoy is NOT included!
  */
@@ -98,62 +108,57 @@ const ALL_POSSIBLE_NOTES = [
     'walnut', 'almond', 'pecan', 'coconut', 'banana', 'tropical fruit',
     'stone fruit', 'peach', 'apricot', 'plum', 'fig', 'date',
     'sage', 'eucalyptus', 'cedar', 'sandalwood',
+    'coffee', 'black tea', 'grape', 'pine', 'sea salt',
+    'root beer', 'strawberry', 'peanut',
 ];
 
-// Every pill box shows the bottle's real notes plus this many decoys
+// Every pill box shows the bottle's real notes plus up to this many wrong ones
 // (Kevin, Oct 2026: "+5 on whatever the real count is", so 10-11 in most cases).
 const DECOY_COUNT = 5;
-
-// Groups of notes that are the same flavour under different names. A decoy is
-// never drawn from the same group as a real note, so "black pepper" can't sit
-// next to a real "Pepper".
-const NEAR_DUPLICATE_GROUPS = [
-  ['pepper', 'black pepper', 'white pepper', 'cracked pepper'],
-  ['citrus', 'citrus zest', 'orange peel', 'orange zest', 'candied orange', 'lemon peel', 'lemon zest'],
-  ['chocolate', 'dark chocolate', 'cocoa', 'cacao'],
-  ['oak', 'toasted oak', 'charred oak', 'char', 'charred wood', 'tannic oak'],
-  ['rye spice', 'spicy rye'],
-  ['cherry', 'dark cherry', 'black cherry'],
-  ['dried fruit', 'raisin', 'dried raisin', 'fig', 'dried fig', 'date', 'dark fruit'],
-  ['stone fruit', 'peach', 'apricot', 'plum'],
-  ['grain', 'cereal', 'bread', 'rye bread', 'toasted bread', 'corn'],
-  ['smoke', 'campfire smoke'],
-  ['mint', 'peppermint', 'spearmint'],
-  ['nutty', 'walnut', 'almond', 'pecan', 'hazelnut'],
-  ['anise', 'licorice'],
-  ['grass', 'fresh cut grass'],
-  ['floral', 'rose', 'honeysuckle'],
-  ['caramel', 'toffee', 'butterscotch'],
-  ['brown sugar', 'molasses'],
-  ['wood', 'cedar', 'sandalwood'],
-];
-
-function nearDuplicate(a, b) {
-  a = a.toLowerCase(); b = b.toLowerCase();
-  if (a === b || a.includes(b) || b.includes(a)) return true;
-  return NEAR_DUPLICATE_GROUPS.some((g) => g.includes(a) && g.includes(b));
-}
 
 function titleCase(text) {
   return String(text).trim().replace(/\b([a-z])/g, (m) => m.toUpperCase());
 }
 
 /**
+ * Pick this many wrong notes for a bottle under the rule in fairNotes.js, one
+ * per flavour family. If a bottle has too few fair ones, the box simply gets
+ * fewer wrong notes: a short box is fairer than an arguable one.
+ */
+function pickWrongNotes(product, count = DECOY_COUNT) {
+  const c = (product && product.community) || {};
+  const published = outside[product && product.handle] || {};
+  const prose = [c.noseProse, c.palateProse, c.finishProse].join(' ');
+
+  const own = new Set([...(c.noseNotes || []), ...(c.palateNotes || [])].flatMap(familiesIn));
+  const mentioned = new Set([...(c.reviewFamilies || familiesIn(prose)), ...(published.families || [])]);
+  const named = new Set([...(c.reviewNamed || namedIn(prose)), ...(published.named || [])]);
+  const doubtful = new Set([
+    ...(c.reviewHints || []),
+    ...[...own, ...mentioned].flatMap((f) => NEIGHBOURS[f] || []),
+  ]);
+
+  // 0: no source mentions the family. 1: a source hints at it, or mentions a
+  // neighbouring family. 2: the family is mentioned, but never this note.
+  const rank = (f) => (mentioned.has(f) ? 2 : doubtful.has(f) ? 1 : 0);
+  return shuffleArray(Object.keys(WRONG_NOTES))
+    .filter((f) => !own.has(f))
+    .map((f) => ({ rank: rank(f), notes: WRONG_NOTES[f].filter((n) => !named.has(n)) }))
+    .filter((f) => f.notes.length)
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, count)
+    .map((f) => shuffleArray(f.notes)[0]);
+}
+
+/**
  * The bottle's real community notes (exact Shopify metafield names) mixed
- * with random decoys, shuffled. All pills look the same: nothing marks which
+ * with wrong notes, shuffled. All pills look the same: nothing marks which
  * are real until the taster submits.
  */
-function buildPillBoxNotes(realNotes) {
+function buildPillBoxNotes(realNotes, product) {
   const real = [...new Set((realNotes || []).map(titleCase))];
-  const available = ALL_POSSIBLE_NOTES.filter((n) => !real.some((r) => nearDuplicate(r, n)));
-  const decoys = [];
-  for (const n of shuffleArray(available)) {
-    if (decoys.length >= DECOY_COUNT) break;
-    if (decoys.some((d) => nearDuplicate(d, n))) continue; // no two decoys from one group either
-    decoys.push(titleCase(n));
-  }
   const pill = (text) => ({ text, emoji: getNoteMeta(text).emoji, desc: getNoteMeta(text).desc });
-  return { pills: shuffleArray([...real, ...decoys].map(pill)), realCount: real.length };
+  return { pills: shuffleArray([...real, ...pickWrongNotes(product)].map(pill)), realCount: real.length };
 }
 
 /**
@@ -180,8 +185,8 @@ function buildExtraOptions(pills) {
 function ensureBottlePills(bottle) {
   if (bottle._cachedPills && bottle._cachedPills.v === 2) return;
   const c = (bottle.product && bottle.product.community) || {};
-  const nose = buildPillBoxNotes(c.noseFromMetafield ? c.noseNotes : []);
-  const palate = buildPillBoxNotes(c.palateFromMetafield ? c.palateNotes : []);
+  const nose = buildPillBoxNotes(c.noseFromMetafield ? c.noseNotes : [], bottle.product);
+  const palate = buildPillBoxNotes(c.palateFromMetafield ? c.palateNotes : [], bottle.product);
   bottle._cachedPills = {
     v: 2,
     noseNotePills: nose.pills,
@@ -201,5 +206,5 @@ module.exports = {
   getNoteMeta,
   shuffleArray,
   NOTE_META,
-  nearDuplicate,
+  pickWrongNotes,
 };
