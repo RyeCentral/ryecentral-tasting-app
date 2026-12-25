@@ -3,6 +3,8 @@
  * Server expects connection at: /ws?eventId=xxx&role=admin|guest&guestId=xxx
  */
 
+import { getAuthToken } from './api';
+
 class WebSocketService {
   constructor() {
     this.ws = null;
@@ -38,7 +40,10 @@ class WebSocketService {
     let url = `${protocol}://${hostPort}/ws?eventId=${eventId}&role=${role}`;
     if (guestId) url += `&guestId=${guestId}`;
 
-    this.ws = new WebSocket(url);
+    // The host proves who they are with their login. It goes in the subprotocol
+    // rather than the address, so it never lands in a server log.
+    const token = role === 'admin' ? getAuthToken() : null;
+    this.ws = token ? new WebSocket(url, ['rc', token]) : new WebSocket(url);
 
     this.ws.onopen = () => {
       this.reconnectAttempts = 0;

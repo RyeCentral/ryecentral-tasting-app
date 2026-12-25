@@ -33,13 +33,40 @@ function getUserEmail(req) {
 }
 
 /**
+ * True when the request carries the login of the person who created the event.
+ */
+function isOwner(req, event) {
+  const email = getUserEmail(req);
+  return !!email && email === event.adminId;
+}
+
+/**
+ * Middleware: only the host of this event may continue.
+ */
+function hostOnly(req, res, next) {
+  const event = getEvent(req.params.id);
+  if (!event) return res.status(404).json({ error: 'Event not found' });
+  if (!getUserEmail(req)) return res.status(401).json({ error: 'Please sign in again to host this tasting.' });
+  if (!isOwner(req, event)) return res.status(403).json({ error: 'Only the host can do that.' });
+  next();
+}
+
+/**
+ * In a group tasting a bottle's name stays secret until it is revealed.
+ */
+function stillBlind(event, bottle) {
+  return event.mode !== 'solo' && !bottle.revealed;
+}
+
+/**
  * POST /api/events
  * Create a new tasting event (stores creator's email for ownership)
  */
 router.post('/', (req, res) => {
   const { name, mode, settings } = req.body;
   const userEmail = getUserEmail(req);
-  const event = createEvent({ name, mode: mode || 'group', adminId: userEmail || 'admin', settings });
+  if (!userEmail) return res.status(401).json({ error: 'Please sign in to create a tasting.' });
+  const event = createEvent({ name, mode: mode || 'group', adminId: userEmail, settings });
   res.status(201).json({ event: event.toJSON('admin') });
 });
 
@@ -49,11 +76,8 @@ router.post('/', (req, res) => {
  */
 router.get('/', (req, res) => {
   const userEmail = getUserEmail(req);
-  let filtered = getAllEvents();
-  if (userEmail) {
-    filtered = filtered.filter((e) => e.adminId === userEmail);
-  }
-  res.json({ events: filtered.map((e) => e.toJSON('admin')) });
+  const mine = userEmail ? getAllEvents().filter((e) => e.adminId === userEmail) : [];
+  res.json({ events: mine.map((e) => e.toJSON('admin')) });
 });
 
 /**
@@ -110,7 +134,8 @@ router.get('/:id', (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
-  const role = req.query.role || 'guest';
+  // The host's view names every bottle, so only the host gets it
+  const role = req.query.role === 'admin' && isOwner(req, event) ? 'admin' : 'guest';
   res.json({ event: event.toJSON(role) });
 });
 
@@ -118,7 +143,7 @@ router.get('/:id', (req, res) => {
  * POST /api/events/:id/bottles
  * Add a bottle to the tasting event
  */
-router.post('/:id/bottles', (req, res) => {
+router.post('/:id/bottles', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -131,7 +156,7 @@ router.post('/:id/bottles', (req, res) => {
  * DELETE /api/events/:id/bottles/:letter
  * Remove a bottle from the event
  */
-router.delete('/:id/bottles/:letter', (req, res) => {
+router.delete('/:id/bottles/:letter', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -143,7 +168,7 @@ router.delete('/:id/bottles/:letter', (req, res) => {
  * POST /api/events/:id/prizes
  * Set prizes for the event
  */
-router.post('/:id/prizes', (req, res) => {
+router.post('/:id/prizes', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -155,7 +180,7 @@ router.post('/:id/prizes', (req, res) => {
  * POST /api/events/:id/settings
  * Host sets what the review disclosure may say: { blind }
  */
-router.post('/:id/settings', (req, res) => {
+router.post('/:id/settings', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
   event.setSettings(req.body.settings || req.body);
@@ -166,7 +191,7 @@ router.post('/:id/settings', (req, res) => {
  * POST /api/events/:id/start
  * Start the tasting event
  */
-router.post('/:id/start', (req, res) => {
+router.post('/:id/start', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -182,7 +207,7 @@ router.post('/:id/start', (req, res) => {
  * POST /api/events/:id/next-bottle
  * Advance to the next bottle
  */
-router.post('/:id/next-bottle', (req, res) => {
+router.post('/:id/next-bottle', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -287,6 +312,9 @@ router.post('/:id/solo-complete', (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
+  // Solo only: on a group tasting this would hand any guest every bottle
+  if (event.mode !== 'solo') return res.status(400).json({ error: 'Not a solo tasting event' });
+
   // Reveal all bottles
   event.bottles.forEach((b) => { b.revealed = true; });
 
@@ -328,6 +356,7 @@ router.post('/:id/responses', (req, res) => {
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
   const { guestId, bottleLetter, response } = req.body;
+  if (!event.guests.has(guestId)) return res.status(404).json({ error: 'Guest not found' });
   event.saveResponse(guestId, bottleLetter, response);
 
   res.json({
@@ -340,7 +369,7 @@ router.post('/:id/responses', (req, res) => {
  * POST /api/events/:id/calculate-scores
  * Calculate final scores for all guests
  */
-router.post('/:id/calculate-scores', (req, res) => {
+router.post('/:id/calculate-scores', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -364,6 +393,7 @@ router.post('/:id/review-preview', (req, res) => {
 
   const bottle = event.bottles.find((b) => b.letter === bottleLetter);
   if (!bottle) return res.status(404).json({ error: 'Bottle not found' });
+  if (stillBlind(event, bottle)) return res.status(409).json({ error: 'This bottle has not been revealed yet.' });
 
   const guest = event.guests.get(guestId);
   const preview = previewReview({ ...response, _mode: event.mode, _settings: event.settings }, bottle.product, guest?.name || '');
@@ -394,6 +424,7 @@ router.post('/:id/submit-review', async (req, res) => {
 
   const bottle = event.bottles.find((b) => b.letter === bottleLetter);
   if (!bottle) return res.status(404).json({ error: 'Bottle not found' });
+  if (stillBlind(event, bottle)) return res.status(409).json({ error: 'This bottle has not been revealed yet.' });
 
   const guest = event.guests.get(guestId);
 
@@ -448,7 +479,7 @@ router.post('/:id/submit-review', async (req, res) => {
  * POST /api/events/:id/end
  * End/close an event (marks it as ended so it no longer appears in the active list)
  */
-router.post('/:id/end', (req, res) => {
+router.post('/:id/end', hostOnly, (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -466,7 +497,7 @@ router.post('/:id/end', (req, res) => {
  * POST /api/events/:id/feedback
  * Submit host feedback about the tasting app experience
  */
-router.post('/:id/feedback', async (req, res) => {
+router.post('/:id/feedback', hostOnly, async (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -521,7 +552,7 @@ router.post('/:id/feedback', async (req, res) => {
  * POST /api/events/:id/send-reminders
  * Manually send reminder emails to guests who haven't posted reviews
  */
-router.post('/:id/send-reminders', async (req, res) => {
+router.post('/:id/send-reminders', hostOnly, async (req, res) => {
   const event = getEvent(req.params.id);
   if (!event) return res.status(404).json({ error: 'Event not found' });
 
@@ -541,7 +572,7 @@ router.post('/:id/send-reminders', async (req, res) => {
  * DELETE /api/events/:id
  * Delete an event
  */
-router.delete('/:id', (req, res) => {
+router.delete('/:id', hostOnly, (req, res) => {
   deleteEvent(req.params.id);
   res.json({ deleted: true });
 });

@@ -1,5 +1,12 @@
 const path = require('path');
+const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+
+// This repository is public, so a sign-in secret written here is no secret.
+// Without JWT_SECRET, use a random one: logins then last until the next restart.
+if (!process.env.JWT_SECRET) {
+  console.warn('JWT_SECRET is not set. Using a random one, so everyone signs in again after each restart.');
+}
 
 module.exports = {
   PORT: process.env.PORT || 3001,
@@ -15,7 +22,7 @@ module.exports = {
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'changeme',
 
   // JWT secret for session tokens
-  JWT_SECRET: process.env.JWT_SECRET || 'ryecentral-tasting-secret-change-in-production',
+  JWT_SECRET: process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex'),
 
   // Email config (optional — for invite emails)
   SMTP_HOST: process.env.SMTP_HOST || '',

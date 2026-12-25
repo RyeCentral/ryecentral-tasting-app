@@ -13,7 +13,7 @@ const AUTH_STORAGE_KEY = 'rc_tasting_auth';
 /**
  * Get the stored auth token (if any).
  */
-function getAuthToken() {
+export function getAuthToken() {
   try {
     const stored = safeLocal.getItem(AUTH_STORAGE_KEY);
     if (stored) {

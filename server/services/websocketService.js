@@ -23,12 +23,13 @@
 const WebSocket = require('ws');
 const { getEvent } = require('../models/TastingEvent');
 const { ensureBottlePills } = require('./pillService');
+const { verifyAppToken } = require('./authService');
 
 // Track connections: eventId -> { admin: ws, guests: Map<guestId, ws> }
 const rooms = new Map();
 
 function setupWebSocket(server) {
-  const wss = new WebSocket.Server({ server, path: '/ws' });
+  const wss = new WebSocket.Server({ server, path: '/ws', maxPayload: 256 * 1024 });
 
   wss.on('connection', (ws, req) => {
     // Parse connection params from URL: /ws?eventId=xxx&role=admin|guest&guestId=xxx
@@ -46,6 +47,23 @@ function setupWebSocket(server) {
     const event = getEvent(eventId);
     if (!event) {
       ws.send(JSON.stringify({ type: 'error', message: 'Event not found' }));
+      ws.close();
+      return;
+    }
+
+    // The host's connection names every bottle and runs the tasting, so it
+    // needs the login of the person who created the event. The browser sends
+    // it as the second WebSocket subprotocol: ['rc', <login token>].
+    if (role === 'admin') {
+      const token = (req.headers['sec-websocket-protocol'] || '').split(',').map((p) => p.trim())[1];
+      const email = token ? verifyAppToken(token)?.email?.toLowerCase().trim() : null;
+      if (!email || email !== event.adminId) {
+        ws.send(JSON.stringify({ type: 'host:denied', message: 'Only the host can open this page. If this is your tasting, sign in again.' }));
+        ws.close();
+        return;
+      }
+    } else if (role !== 'guest' || !event.guests.has(guestId)) {
+      ws.send(JSON.stringify({ type: 'error', message: 'Guest not found' }));
       ws.close();
       return;
     }
@@ -273,8 +291,9 @@ function sanitizeBottleForGuest(bottle, event) {
   // Use cached pills if already generated for this bottle
   ensureBottlePills(bottle);
 
-  // List of all bottle names for the "guess which bottle" dropdown
-  const bottleOptions = event.bottles.map((b) => b.product.title);
+  // List of all bottle names for the "guess which bottle" dropdown.
+  // Alphabetical: in pouring order the first name would always be bottle A.
+  const bottleOptions = event.bottles.map((b) => b.product.title).sort((a, b) => a.localeCompare(b));
 
   return {
     letter: bottle.letter,

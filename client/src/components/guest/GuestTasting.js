@@ -355,6 +355,10 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
     setShowResetTips(false);
   };
 
+  // Once a bottle is revealed its notes, sliders and guesses are locked
+  const guessesLocked = !!viewingPrevBottle
+    && !!(event?.bottles || []).find((b) => b.letter === viewingPrevBottle)?.revealed;
+
   // Check if all bottles have been tasted (for favorite prompt)
   const allBottlesTasted = event?.bottleCount && Object.keys(submitted).length >= event.bottleCount;
 
@@ -717,6 +721,15 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 </div>
               )}
 
+              {guessesLocked && (
+                <div className="card" style={{ margin: '12px 0', textAlign: 'center' }}>
+                  <p style={{ fontSize: 14, margin: 0 }}>
+                    This bottle has been revealed, so your notes and guesses are locked. You can still change your score and written notes.
+                  </p>
+                </div>
+              )}
+
+              <fieldset disabled={guessesLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: guessesLocked ? 0.6 : 1 }}>
               {/* Nose Notes Pill Box */}
               {activeBottle?.noseNotePills?.length > 0 && (
                 <div className="card" style={{ marginBottom: 12 }}>
@@ -839,6 +852,8 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                 </div>
               )}
 
+              </fieldset>
+
               {/* Price Guess + Bottle Guess + Rating */}
               <div className="card" style={{ marginBottom: 12 }}>
                 <div className="form-grid-2">
@@ -853,6 +868,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                       autoComplete="off"
                       placeholder="e.g. 65"
                       value={priceGuess}
+                      disabled={guessesLocked}
                       onChange={(e) => setPriceGuess(cleanPriceInput(e.target.value))}
                     />
                   </div>
@@ -898,6 +914,7 @@ export default function GuestTasting({ eventId, guestId, guestName }) {
                     <select
                       className="form-input"
                       value={bottleGuess}
+                      disabled={guessesLocked}
                       onChange={(e) => setBottleGuess(e.target.value)}
                     >
                       <option value="">— Take your best guess —</option>

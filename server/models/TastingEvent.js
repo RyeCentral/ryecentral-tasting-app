@@ -11,6 +11,9 @@ const { normaliseSettings } = require('../services/reviewPolicy');
 // In-memory store
 const events = new Map();
 
+// Answers that earn points, so they can't change once the bottle is known
+const LOCKED_AFTER_REVEAL = ['noseNotes', 'palateNotes', 'noseOwnNotes', 'palateOwnNotes', 'flavorProfile', 'priceGuess', 'bottleGuess', 'late'];
+
 class TastingEvent {
   constructor({ adminId, name, mode, settings }) {
     this.id = uuidv4();
@@ -172,6 +175,18 @@ class TastingEvent {
     const prev = this.responses.get(guestId)[bottleLetter];
     const next = { ...response, submittedAt: new Date().toISOString() };
 
+    // Once a group bottle is revealed, everything that earns points is locked.
+    // Written notes and a revised score can still change. A first answer that
+    // arrives after the reveal is kept for the guest's review but earns nothing.
+    const poured = this.bottles.find((b) => b.letter === bottleLetter);
+    if (this.mode !== 'solo' && poured?.revealed) {
+      if (prev) {
+        for (const key of LOCKED_AFTER_REVEAL) next[key] = prev[key];
+      } else {
+        next.late = true;
+      }
+    }
+
     // Honest scoring: the first score is locked. A change made after the
     // bottle was revealed is kept separately and shown as "revised after
     // reveal". A change before the reveal is ignored.
@@ -264,6 +279,7 @@ class TastingEvent {
   }
 
   _scoreBottle(response, product) {
+    if (response.late) return 0;
     let score = 0;
     const community = product.community;
 

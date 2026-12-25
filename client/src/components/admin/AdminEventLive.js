@@ -81,6 +81,7 @@ export default function AdminEventLive({ eventId }) {
   const { customer } = useAuth();
   const [event, setEvent] = useState(null);
   const [connected, setConnected] = useState(false);
+  const [denied, setDenied] = useState('');
   const [linkCopied, setLinkCopied] = useState(false);
   const [guestResponses, setGuestResponses] = useState({}); // { bottleLetter: { guestId: true } }
   const [allRespondedMap, setAllRespondedMap] = useState({}); // { bottleLetter: bool }
@@ -102,6 +103,7 @@ export default function AdminEventLive({ eventId }) {
     const unsubs = [
       wsService.on('connected', () => setConnected(true)),
       wsService.on('disconnected', () => setConnected(false)),
+      wsService.on('host:denied', (msg) => { setDenied(msg.message); wsService.disconnect(); }),
 
       wsService.on('sync:state', (msg) => {
         setEvent(msg.event);
@@ -266,10 +268,14 @@ export default function AdminEventLive({ eventId }) {
         <TopBar />
         <div className="page">
           <div className="container">
-            <div className="loading">
-              <div className="spinner" />
-              Connecting to event...
-            </div>
+            {denied ? (
+              <p className="error-msg" role="alert" style={{ textAlign: 'center' }}>{denied}</p>
+            ) : (
+              <div className="loading">
+                <div className="spinner" />
+                Connecting to event...
+              </div>
+            )}
           </div>
         </div>
       </>
