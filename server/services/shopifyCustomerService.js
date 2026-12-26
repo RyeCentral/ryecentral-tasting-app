@@ -104,6 +104,7 @@ async function createCustomerAdmin(email, name) {
           send_email_invite: false,
           email_marketing_consent: {
             state: 'subscribed',
+            opt_in_level: 'single_opt_in', // Shopify refuses the customer without it
             consent_updated_at: new Date().toISOString(),
           },
         },
