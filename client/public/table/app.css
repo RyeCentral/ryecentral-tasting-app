@@ -320,22 +320,38 @@ dialog textarea.big{color:var(--ink);font-weight:400;letter-spacing:0;margin-top
 .ctl>.fac{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:1px}.fac img{min-height:0}
 .ctl b{display:block;font-size:15px;font-weight:600}.ctl small{font-size:13px;color:var(--soft)}
 .rail .ctl{flex:0 0 min(44%,176px);scroll-snap-align:start}
-.chd{padding-bottom:0}.chd .hrow{gap:4px}.chd h2{flex:1}.chd #cbk{width:36px;height:36px;margin-left:-8px;position:static}
-.cat{padding:8px 0}.cat #ct{min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
+.chd{padding:6px 16px 0}.chd .hrow{gap:4px}.chd h2{flex:1}.chd #cbk{width:36px;height:36px;margin-left:-8px;position:static}
+.cat{display:flex;align-items:center;padding:2px 8px 4px}.cat .circ{width:34px;height:34px;position:static}.cat #ct{min-width:58px;text-align:center;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.cdn{margin-left:auto;display:flex;align-items:center;gap:4px;min-height:34px;padding:0 8px;border:0;background:none;color:var(--gold);font-size:13px;font-weight:600}.cdn .ic{width:15px;height:15px}
+.cks .cc{background:none;border:0;border-radius:0;padding:0;overflow:visible}
+.cfr{height:var(--fh,440px);display:flex;flex-direction:column;background:var(--panel);border:.5px solid var(--line);border-radius:12px;padding:12px 14px 8px;overflow:hidden}
+.cfr h3{font-size:20px;line-height:1.2;margin:0}.cmt{font-size:13px;line-height:1.35;color:var(--soft);margin-top:3px}
+.ctg{display:flex;margin-top:10px;flex:none}.ctg button{flex:1 1 auto;min-height:32px;padding:0 8px;white-space:nowrap}
+.ctg.many{overflow-x:auto;scrollbar-width:none}.ctg.many::-webkit-scrollbar{display:none}.ctg.many button{font-size:12px;padding:0 4px;flex-shrink:0;letter-spacing:-.01em}
+.cbx{flex:1;min-height:0;margin-top:4px;overflow:hidden auto;scrollbar-width:none}.cbx::-webkit-scrollbar{display:none}
+.cmo{margin-top:10px;background:var(--panel);border:.5px solid var(--line);border-radius:12px;overflow:hidden}.cmo .btn{width:auto;margin:12px 14px 14px;display:flex}
 .cph{position:relative;aspect-ratio:16/9;width:100%;background:#000;overflow:hidden}.cph img{width:100%;height:100%;object-fit:cover;display:block}
-.cph .bdg{display:flex;align-items:center;gap:4px;left:10px;top:10px}.cph .bdg .ic{width:10px;height:10px}
+.cph .bdg{display:flex;align-items:center;gap:4px;left:10px;top:auto;bottom:10px}.cph .bdg .ic{width:10px;height:10px}
 .cby{display:flex;gap:12px;align-items:center;padding:14px 14px 2px;line-height:1.3}.cby img{width:64px;height:64px;border-radius:50%;object-fit:cover}.cby b{display:block;font-size:16px;font-weight:600}.cby span{display:block;font-size:12px;color:var(--soft)}
-.cc{padding-bottom:0}.cbd{padding:12px 14px 14px}.cbd h3{font-size:21px;margin:0}.cmt{font-size:13px;color:var(--soft);margin-top:3px}
-.ctg{display:flex;margin-top:12px}.ctg button{flex:1;min-height:34px}
-.cin,.cst{list-style:none;margin:6px 0 0;padding:0}.cks[data-ct=i] .cst,.cks[data-ct=s] .cin{display:none}
+.cin,.cst{--f:15px;--g:13px;--y:10px;list-style:none;margin:0;padding:0}.cin[data-z="1"],.cst[data-z="1"]{--f:14px;--g:12.5px;--y:7px}.cin[data-z="2"]{--f:13.5px;--g:12px;--y:4.5px}
 .cin{display:grid;grid-template-columns:fit-content(84px) auto minmax(0,1fr);column-gap:10px}
-.cin li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;padding:10px 0;border-bottom:.5px dashed #4a3a2b;align-items:baseline}.cin li:last-child{border-bottom:0}
-.cin b{color:var(--gold);font-size:15px;font-weight:700;text-align:right}.cin i{font-style:normal;font-size:16px;line-height:1}.cin strong{display:block;font-size:15px;font-weight:600}.cin small{display:block;font-size:13px;color:var(--soft);line-height:1.4;margin-top:2px}
-.cst{counter-reset:s}.cst li{counter-increment:s;display:grid;grid-template-columns:26px minmax(0,1fr);gap:12px;padding:11px 0;border-bottom:.5px dashed #4a3a2b}.cst li:last-child{border-bottom:0}
-.cst li::before{content:counter(s);width:26px;height:26px;border-radius:50%;background:var(--gold);color:#1a1208;font-weight:700;font-size:13px;display:grid;place-items:center}
-.cst.one1 li{grid-template-columns:1fr}.cst.one1 li::before{display:none}
-.cst strong{font-size:15px;font-weight:600;display:block;margin:3px 0 2px}.cst p{font-size:15px;line-height:1.45;color:#e6ddd4}.cst strong+p{font-size:14px}.cst p:first-child{margin-top:2px}
-.cbd>.btn{width:100%;margin-top:8px}
+.cin li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;padding:var(--y) 0;border-bottom:.5px dashed #4a3a2b;align-items:baseline;line-height:1.35}.cks li.lst{border-bottom:0}
+.cin b{color:var(--gold);font-size:var(--f);font-weight:700;text-align:right}.cin i{font-style:normal;font-size:16px;line-height:1}.cin strong{display:block;font-size:var(--f);font-weight:600}.cin small{display:block;font-size:var(--g);color:var(--soft);line-height:1.35;margin-top:1px}
+.cst li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;padding:var(--y) 0;border-bottom:.5px dashed #4a3a2b}
+.cst em{width:24px;height:24px;border-radius:50%;background:var(--gold);color:#1a1208;font-style:normal;font-weight:700;font-size:13px;display:grid;place-items:center}
+.cst.one1 li{grid-template-columns:1fr}.cst.one1 em{display:none}
+.cst strong{font-size:var(--f);line-height:1.35;font-weight:600;display:block;margin:2px 0 1px}.cst p{font-size:var(--f);line-height:1.42;color:#e6ddd4}.cst p:first-child{margin-top:2px}
+.cfr [hidden]{display:none}.cks.ms [hidden]{display:grid}
 .ck{grid-template-columns:72px 1fr auto}.cth{width:72px;height:52px;border-radius:6px;overflow:hidden;display:block}.cth img{width:100%;height:100%;object-fit:cover;display:block}.ck>.ic{width:16px;height:16px;color:var(--soft)}
 .cx{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-decoration:none;padding:11px 12px;margin-bottom:12px;border-radius:10px;background:var(--pill);color:var(--or);font-size:14px;font-weight:600}.cx .ic{width:16px;height:16px}
 .v-c header{border-bottom-color:transparent}
+
+/* v21: recipe cards in RyeLeigh's chat */
+.msg .pick.ck .ic{width:18px;height:18px;color:var(--soft)}.msg .pick.ck .cth{width:52px;height:52px;border-radius:10px;overflow:hidden;display:block}.msg .pick.ck .cth img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* v22: taste profile as its own view in My ryes */
+.rtabs button{padding-left:6px;padding-right:6px}
+.tsl{display:grid;grid-template-columns:minmax(72px,auto) 1fr 22px;gap:12px;align-items:center;font-size:15px;margin-top:2px}.tsl b{color:var(--gold);text-align:right;font-size:15px}
+#tpv .tcd h3{margin:0 0 2px;font-size:16px}#tpv .cn{margin-bottom:10px}#tpc{float:right}
+.tpk .rt{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}.tpp{font-size:18px;color:var(--or);font-weight:700}
+.tph{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.tph i{font-style:normal;font-size:12px;color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold);border-radius:10px;padding:1px 8px}.tph small{font-size:12px;color:var(--soft)}

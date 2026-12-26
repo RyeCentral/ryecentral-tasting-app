@@ -11,10 +11,17 @@ const line = (k, pos) => (pos > 1 && LINES[k + pos] ? k + pos : k);
 
 /* ---------- this phone's memory ---------- */
 const LS = 'rc-group';
-let mem = { host: null, guest: null, drafts: {}, talk: true };
+let mem = { host: null, guest: null, drafts: {}, talk: true, saved: {} };
 try { mem = { ...mem, ...JSON.parse(localStorage.getItem(LS)) }; } catch { /* first visit, or storage is off */ }
 const keep = () => { try { localStorage.setItem(LS, JSON.stringify(mem)); } catch { /* private window: works until it is closed */ } };
 const newKey = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/* ---------- inside the RyeCentral app ---------- */
+// The app shows this same page from its own files. There, a glass's scores go into My ryes and links use the web address.
+const APP = !!window.GT.app, SITE = window.GT.site || '';
+const asked = {}; let seq = 0;
+window.RC_NATIVE = (v) => { const w = asked[v.id]; if (w) { delete asked[v.id]; w[v.error ? 1 : 0](v.value); } };
+const native = (op, arg) => new Promise((ok, no) => { if (!window.ReactNativeWebView) return no(new Error('no app')); const id = ++seq; asked[id] = [ok, no]; window.ReactNativeWebView.postMessage(JSON.stringify({ id, op, arg })); });
 
 /* ---------- server ---------- */
 const SAY = {
@@ -40,8 +47,8 @@ function draw(key, top, body, foot, bind) {
   bar.innerHTML = top; m.innerHTML = body; ft.innerHTML = foot; m.scrollTop = same ? y : 0; bind?.();
 }
 function toast(t) { const e = $('#toast'); (sheet.open ? sheet : document.body).append(e); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3400); }
-const top = (title, right = '') => `<div class="brow"><img src="logo.webp" alt=""><b class="one">${esc(title)}</b>${right}</div>`;
-const pic = (id, c = 'pic') => `<img class="${c}" src="h/${id}.webp" alt="" loading="lazy">`;
+const top = (title, right = '') => `<div class="brow">${APP ? `<a class="ib hm" href="../index.html" aria-label="Back to RyeCentral">${IC(P.back)}</a>` : '<img src="logo.webp" alt="">'}<b class="one">${esc(title)}</b>${right}</div>`;
+const pic = (id, c = 'pic') => `<img class="${c}" src="${SITE}h/${id}.webp" alt="" loading="lazy">`;
 const on = (q, f, r) => { const e = $(q, r); if (e) e.onclick = f; };
 function ask(html, bind) { sheet.innerHTML = `<div class="in">${html}</div>`; if (!sheet.open) sheet.showModal(); on('[data-x]', () => sheet.close(), sheet); bind?.(); }
 sheet.addEventListener('close', () => { document.body.append($('#toast')); sheet.innerHTML = ''; open = null; });
@@ -51,7 +58,7 @@ const busy = async (b, f) => { if (b.disabled) return; b.disabled = true; try { 
 /* ---------- finding the way in ---------- */
 let mode = '', st = null, gen = 0, open = null;
 const param = () => (new URLSearchParams(location.search).get('c') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-const link = (c) => `${location.origin}${location.pathname}?c=${c}`;
+const PAGE = window.GT.page || location.origin + location.pathname, link = (c) => `${PAGE}?c=${c}`;
 const goTo = (hash, c) => { history.pushState(null, '', `${location.pathname}${c ? `?c=${c}` : ''}${hash}`); boot(); };
 function boot() {
   const c = param(); st = null; shown = ''; gen++; pos = 0; step = 0; edit = false; known = {}; hs = 0; peek = false; if (sheet.open) sheet.close(); stop();
@@ -144,12 +151,19 @@ function guest() {
     if ((p.state === 'open' && !known[p.pos] && !working) || p.state === 'revealed') { if (known.on && p.state === 'open') toast(`Glass ${L(p.pos)} is poured.`); pos = p.pos; step = 0; edit = false; }
     known[p.pos] = p.state;
   });
+  if (APP) st.pours.forEach((p) => {
+    const k = st.code + p.pos, a = p.answer; if (!p.rye || a?.s == null || mem.saved[k]) return;
+    mem.saved[k] = 1; // once only, so one they delete from My ryes stays deleted
+    const nose = a.nose || [], palate = a.palate || [];
+    native('save', { id: `tg${k}`, h: p.rye.h, name: null, s: a.s, p: a.p || null, nose, palate, notes: [...new Set([...nose, ...palate])], pg: a.pg || null, text: (a.text || '').trim(), at: Date.now(), blind: 1 }).catch(() => { delete mem.saved[k]; keep(); });
+  });
   keep();
   if (st.state === 'done' && known.done !== 1) { known.done = 1; pos = 'end'; }
   known.on = 1; guestDraw();
 }
 const tabs = () => `<div class="gl" role="group" aria-label="Glasses">${st.pours.map((p) => { const d = drafts()[p.pos], t = p.state === 'revealed' ? 'open' : p.state === 'locked' ? 'locked' : d.done ? 'done' : 'now'; return `<button data-g="${p.pos}" aria-pressed="${p.pos === pos}" class="${p.pos === pos ? 'on ' : ''}${p.state === 'revealed' ? 'rv' : d.done ? 'ok' : ''}">${L(p.pos)}<small>${{ open: 'revealed', locked: 'locked', done: 'done', now: 'tasting' }[t]}</small></button>`; }).join('')}${Array.from({ length: st.count - st.pours.length }, (_, i) => `<button disabled>${L(st.pours.length + i + 1)}<small>to come</small></button>`).join('')}${st.board.length ? `<button data-g="end" aria-pressed="${pos === 'end'}" class="${pos === 'end' ? 'on' : ''}">★<small>results</small></button>` : ''}</div>`;
-const says = (k, open1) => `<div class="nl"><img src="guides/${GUIDE.id}/face.webp" alt=""><div><b>${GUIDE.name}<small>your table guide</small></b>${open1 ? LINES[k].map((x) => `<p>${esc(x)}</p>`).join('') : `<p class="cl">${esc(LINES[k].join(' '))}</p><button class="mo" data-mo>Read it all</button>`}</div></div>`;
+const face = (sub) => `<div class="nl"><img src="guides/${GUIDE.id}/face.webp" alt=""><b>${GUIDE.name}<small>${sub}</small></b></div>`;
+const says = (k, all) => `${face('Your table guide')}<div class="say2">${all ? LINES[k].map((x) => `<p>${esc(x)}</p>`).join('') : `<p class="cl">${esc(LINES[k].join(' '))}</p><button class="mo" data-mo>Read it all</button>`}</div>`;
 const bindSays = () => on('[data-mo]', (e) => { const b = e.currentTarget, c = b.previousElementSibling.classList.toggle('cl'); b.textContent = c ? 'Read it all' : 'Show less'; });
 
 function guestDraw() {
@@ -221,7 +235,7 @@ function results() {
     const pr = had.filter((p) => p.rye.lo); if (pr.length > 1) { const dear = [...pr].sort((a, b) => b.rye.lo - a.rye.lo)[0]; if (also.includes(dear)) out.push('Your favorite was also the most expensive bottle on the table.'); else if (best.rye.lo) out.push(`Your favorite costs about $${Math.round(best.rye.lo)}. The most expensive bottle, ${esc(dear.rye.t)}, starts at about $${Math.round(dear.rye.lo)}, and you gave it ${one(dear.answer.s)}.`); }
     h = `<section><p class="eyb">What you like when you can’t see the label</p><h1>${also.length > 1 ? names(also.map((p) => esc(p.rye.t))) : esc(best.rye.t)}</h1><p class="lead">You gave ${also.length > 1 ? 'each of them' : 'it'} ${one(best.answer.s)} without knowing what it was. ${out.join(' ')}</p>${had.map((p) => `<button class="br2 hit" data-g="${p.pos}">${pic(p.rye.id)}<span><small>Glass ${L(p.pos)}</small>${esc(p.rye.t)}</span><span style="text-align:right"><b style="color:var(--gold)">${one(p.answer.s)}</b><small>community ${one(p.rye.s)}</small></span></button>`).join('')}</section>`;
   }
-  return h + boardHtml() + (st.state === 'done' ? `<section><p class="lead">Thanks for tasting with ${esc(st.host)}. This page stays on your phone, so you can come back to it. The tasting is deleted after 90 days.</p><button class="btn out w" style="margin-top:12px" data-lv>Leave this tasting</button></section>` : '');
+  return h + boardHtml() + (st.state === 'done' ? `<section><p class="lead">Thanks for tasting with ${esc(st.host)}. ${APP ? 'Your scores and notes are in My ryes. ' : ''}You can come back to this page for 90 days, then the tasting is deleted.</p><button class="btn out w" style="margin-top:12px" data-lv>Leave this tasting</button></section>` : '');
 }
 m.addEventListener('click', (e) => { if (e.target.closest('[data-lv]')) { mem[mode] = null; keep(); goTo(''); } });
 
@@ -250,9 +264,13 @@ function create() {
 }
 
 /* ---------- host ---------- */
-const au = new Audio(); let clip = null, peek = false, hs = 0;
-const stop = () => { au.pause(); clip = null; };
-au.onended = () => { clip = null; if (mode === 'host' && st) host(); };
+const au = new Audio(); let clip = null, peek = false, hs = 0, playing = false;
+const stop = () => { au.pause(); clip = null; playing = false; };
+const redraw = () => { if (mode === 'host' && st) host(); };
+au.onplay = () => { playing = true; redraw(); }; au.onpause = () => { playing = false; redraw(); };
+const start = (k) => { if (k !== clip) { clip = k; au.src = `guides/${GUIDE.id}/${k}.mp3`; } au.play().catch((e) => { if (e.name === 'AbortError') return; playing = false; toast('That line didn’t load. Read it out from the screen, or try again.'); redraw(); }); redraw(); };
+const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+au.ontimeupdate = au.onloadedmetadata = () => { const p = $('#pg1'); if (p) { p.style.width = `${au.duration ? au.currentTime / au.duration * 100 : 0}%`; $('#tm').textContent = au.duration ? mmss(au.duration - au.currentTime) : ''; } };
 const act = async (p_do, p_pos = null, p_guest = null) => { gen++; const o = await rpc('gt_host', { p_key: mem.host.key, p_do, p_pos, p_guest }); gen++; if (o.error === 'order' || o.error === 'shown') { toast(SAY[o.error]); tick(); return false; } return take(o); };
 const guestsFor = (p) => ({ ok: st.guests.filter((g) => g.done.includes(p)), no: st.guests.filter((g) => !g.done.includes(p) && !g.hosting) });
 
@@ -264,10 +282,11 @@ function host() {
   // The table guide: only the lines that fit this moment.
   const cl = lobby ? [['welcome', 'Welcome']] : cur ? [...STEPS.map(([k, n]) => [line(k, cur.pos), n]), ...(cur.pos < N ? [[line('reset', cur.pos), 'After this glass']] : [])] : lk.length && (!each) && !rv.length ? [['reveal', 'Before the reveal']] : [];
   const head = top(st.name, `<button class="cd" id="iv">Invite · ${esc(st.code)}</button>`) + (rv.length ? `<div class="gl"><button data-h="0" class="${hs === 0 ? 'on' : ''}">Run<small>the tasting</small></button>${rv.map((p) => `<button data-h="${p.pos}" class="rv${hs === p.pos ? ' on' : ''}">${L(p.pos)}<small>revealed</small></button>`).join('')}<button data-h="end" class="${hs === 'end' ? 'on' : ''}">★<small>results</small></button></div>` : '');
-  const words = clip && cl.some((c) => c[0] === clip) ? `<div class="nl"><span></span><div>${LINES[clip].map((x) => `<p>${esc(x)}</p>`).join('')}</div></div>` : '';
-  const guideBox = cl.length ? `<div class="np2"><div class="nl"><img src="guides/${GUIDE.id}/face.webp" alt=""><div><b>${GUIDE.name}<small>${mem.talk ? 'speaks from this phone' : 'off tonight'}</small></b>${mem.talk ? '<p class="cn" style="font-size:13px;margin:2px 0 0">Tap a line when the table is ready for it. Turn your volume up.</p>' : ''}</div></div>${mem.talk ? `<div class="chips">${cl.map(([k, n]) => `<button class="chip${clip === k ? ' on' : ''}" data-cl="${k}"><svg class="ic" viewBox="0 0 24 24"><path d="${clip === k ? 'M7 6h4v12H7zM13 6h4v12h-4z' : 'M8 5l11 7-11 7z'}"/></svg>${n}</button>`).join('')}</div>${words}` : ''}<button class="btn txt sm" id="no" style="margin-top:6px;padding:0">${mem.talk ? `Turn ${FIRST} off` : `Turn ${FIRST} on`}</button></div>` : '';
+  const now = cl.find((c) => c[0] === clip), ICO = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
+  const player = now ? `<div class="ply"><button id="pp" aria-label="${playing ? 'Pause' : 'Play'} ${FIRST}">${ICO(playing ? 'M7 5h3.6v14H7zM13.400 5H17v14h-3.600z' : 'M8 5l11.500 7L8 19z')}</button><div><b>${now[1]}</b><span class="trk"><i id="pg1"></i></span></div><span id="tm"></span><button id="rp" aria-label="Start this line again">${IC('<path d="M5 12a7 7 0 1 0 2.200-5.100"/><path d="M4.500 4v4.500H9"/>')}</button></div><div class="say2">${LINES[clip].map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : `<p class="cn hnt">Tap a line when the table is ready for it. Turn your volume up.</p>`;
+  const guideBox = cl.length ? `<div class="np2"><div class="hrow">${face(mem.talk ? 'Speaks from this phone' : 'Off tonight')}<button class="btn txt sm" id="no">${mem.talk ? 'Turn off' : 'Turn on'}</button></div>${mem.talk ? `<div class="chips">${cl.map(([k, n]) => `<button class="chip${clip === k ? ' on' : ''}" data-cl="${k}" aria-pressed="${clip === k}">${n}</button>`).join('')}</div>${player}` : ''}</div>` : '';
   const person = (g, p) => `<button class="pp ${p && g.done.includes(p) ? 'ok' : p && g.begun.includes(p) ? 'go' : ''}${g.away ? ' aw' : ''}" data-p="${g.id}"><i></i>${esc(g.name)}${g.hosting ? '<small>hosting</small>' : g.id === st.backup ? '<small>backup</small>' : g.away ? '<small>away</small>' : ''}</button>`;
-  const at = cur?.pos, table = `<section><h2>${lobby ? (gs.length ? `${gs.length} at the table` : 'Nobody has joined yet') : cur ? `Glass ${L(at)}: ${guestsFor(at).ok.length} of ${guestsFor(at).ok.length + guestsFor(at).no.length} in` : 'At the table'}</h2><p class="cn" style="margin:2px 0 0">${gs.length ? 'Tap a name to make them backup host or let them back in.' : 'Guests scan the code or type it in. Their names show up here.'}${cur ? ' Gold is done, orange has started.' : ''}</p><div class="ppl">${gs.map((g) => person(g, at)).join('')}</div>${!each && o.length > 1 ? o.slice(0, -1).map((p) => [p, guestsFor(p.pos).no]).filter((x) => x[1].length).map(([p, n]) => `<p class="cn" style="margin:10px 0 0">Glass ${L(p.pos)} still missing from ${esc(names(n.map((g) => g.name)))}.</p>`).join('') : ''}${gs.length && !st.backup && !done ? '<p class="cn" style="margin:10px 0 0">Choose a backup host, in case your battery gives out.</p>' : ''}</section>`;
+  const at = cur?.pos, table = `<section><h2>${lobby ? (gs.length ? `${gs.length} at the table` : 'Nobody has joined yet') : cur ? !gs.length ? `Glass ${L(at)}: no guests yet` : `Glass ${L(at)}: ${guestsFor(at).ok.length} of ${guestsFor(at).ok.length + guestsFor(at).no.length} in` : 'At the table'}</h2><p class="cn" style="margin:2px 0 0">${gs.length ? 'Tap a name to make them backup host or let them back in.' : 'Guests scan the code or type it in. Their names show up here.'}${cur && gs.length ? ' Gold is done, orange has started.' : ''}</p><div class="ppl">${gs.map((g) => person(g, at)).join('')}</div>${!each && o.length > 1 ? o.slice(0, -1).map((p) => [p, guestsFor(p.pos).no]).filter((x) => x[1].length).map(([p, n]) => `<p class="cn" style="margin:10px 0 0">Glass ${L(p.pos)} still missing from ${esc(names(n.map((g) => g.name)))}.</p>`).join('') : ''}${gs.length && !st.backup && !done ? '<p class="cn" style="margin:10px 0 0">Choose a backup host, in case your battery gives out.</p>' : ''}</section>`;
   const pours = `<section><div class="hrow"><h2>Pouring list</h2><button class="btn txt sm" id="pk">${peek ? 'Hide the names' : 'Show the names'}</button></div><p class="cn" style="margin:2px 0 4px">${peek ? 'Keep this screen to yourself.' : 'Names are hidden, so you can put your phone on the table.'}</p>${st.pours.map((p) => `<div class="br2"${peek || p.rye ? '' : ' style="grid-template-columns:30px 1fr auto"'}><span class="ltr">${L(p.pos)}</span>${peek || p.rye ? `${pic(p.id)}<span>${esc(p.t)}</span>` : `<span>Glass ${L(p.pos)}</span>`}<small>${{ wait: 'not poured', open: 'tasting', locked: 'locked', revealed: 'revealed' }[p.state]}</small></div>`).join('')}</section>`;
   const inv = lobby ? `<section>${invite()}</section>` : '';
   const body = hs === 'end' ? boardHtml() : hs ? card(rv.find((p) => p.pos === hs)) : done ? `<div class="hush"><h1>That’s the tasting</h1><p>Everyone has the results on their own phone.</p></div>${boardHtml()}${pours}<section><button class="btn out w" data-lv>Close this tasting on my phone</button></section>` : lobby ? inv + guideBox + table + pours : guideBox + table + pours;
@@ -277,19 +296,20 @@ function host() {
   else if (o.length) foot = !each && wait.length ? `<button class="btn out" data-lk>Lock answers</button><button class="btn" data-do="open" data-n="${wait[0].pos}">Pour glass ${L(wait[0].pos)}</button>` : '<button class="btn" data-lk>Lock everyone’s answers</button>';
   else if (wait.length && (each || lobby)) foot = `${rv.length ? '<button class="btn out" data-do="finish">Finish here</button>' : ''}<button class="btn" data-do="open" data-n="${wait[0].pos}">Pour glass ${L(wait[0].pos)}</button>`;
   else if (!done) foot = '<button class="btn" data-do="finish">Finish the tasting</button>';
-  draw(`host${hs}|${JSON.stringify([st.state, st.pours, gs, st.board, st.backup, peek, clip, mem.talk])}`, head, body, foot, () => {
+  draw(`host${hs}|${JSON.stringify([st.state, st.pours, gs, st.board, st.backup, peek, clip, playing, mem.talk])}`, head, body, foot, () => {
     on('#iv', () => ask(`<h2 id="shT">Invite guests</h2>${invite()}<button class="btn out" data-x>Close</button>`, bindInvite)); if (lobby) bindInvite();
     on('#pk', () => { peek = !peek; host(); }); on('#no', () => { mem.talk = !mem.talk; stop(); keep(); host(); });
     $$('[data-h]').forEach((b) => b.onclick = () => { hs = +b.dataset.h || (b.dataset.h === 'end' ? 'end' : 0); host(); });
-    $$('[data-cl]').forEach((b) => b.onclick = () => { const k = b.dataset.cl; if (clip === k) stop(); else { clip = k; au.src = `guides/${GUIDE.id}/${k}.mp3`; au.play().catch(() => { if (clip === k) { clip = null; toast('That line didn’t load. Read it out from the screen, or try again.'); host(); } }); } host(); });
+    $$('[data-cl]').forEach((b) => b.onclick = () => { if (clip === b.dataset.cl && playing) au.pause(); else start(b.dataset.cl); });
+    on('#pp', () => { if (playing) au.pause(); else start(clip); }); on('#rp', () => { au.currentTime = 0; start(clip); }); au.ontimeupdate();
     $$('[data-do]').forEach((b) => b.onclick = () => busy(b, async () => { const d = b.dataset.do, n = +b.dataset.n || null; stop(); if (await act(d, n) && d === 'reveal') { hs = n; host(); } else if (d !== 'reveal') { hs = 0; host(); } }));
     on('[data-lk]', lockAsk);
     $$('[data-p]').forEach((b) => b.onclick = () => { open = b.dataset.p; personSheet(); });
   });
   if (open) personSheet();
 }
-const invite = () => { const q = qrcode(0, 'M'); q.addData(link(st.code)); q.make(); return `<div class="qr">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'QR code to join this tasting' })}</div><p class="bigc">${esc(st.code)}</p><p class="cn" style="text-align:center;margin:6px 0 12px">Scan with the phone’s camera, or open ${esc(location.host + location.pathname)} and type the code.</p><button class="btn out w" data-sh>Send the link</button>`; };
-const bindInvite = () => $$('[data-sh]').forEach((b) => b.onclick = async () => { const url = link(st.code); try { if (navigator.share) await navigator.share({ title: st.name, text: `Join ${st.name} on RyeCentral. Code ${st.code}.`, url }); else { await navigator.clipboard.writeText(url); toast('Link copied.'); } } catch (e) { if (e.name !== 'AbortError') toast(url); } });
+const invite = () => { const q = qrcode(0, 'M'); q.addData(link(st.code)); q.make(); return `<div class="qr">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'QR code to join this tasting' })}</div><p class="bigc">${esc(st.code)}</p><p class="cn" style="text-align:center;margin:6px 0 12px">Scan with the phone’s camera, or open ${esc(PAGE.replace(/^https?:\/\//, ''))} and type the code.</p><button class="btn out w" data-sh>Send the link</button>`; };
+const bindInvite = () => $$('[data-sh]').forEach((b) => b.onclick = async () => { const url = link(st.code); try { if (APP) await native('share', `Join ${st.name} on RyeCentral. Code ${st.code}. ${url}`); else if (navigator.share) await navigator.share({ title: st.name, text: `Join ${st.name} on RyeCentral. Code ${st.code}.`, url }); else { await navigator.clipboard.writeText(url); toast('Link copied.'); } } catch (e) { if (e.name !== 'AbortError') toast(url); } });
 function lockAsk() {
   const miss = st.pours.filter((p) => p.state === 'open').map((p) => [p, guestsFor(p.pos).no]).filter((x) => x[1].length), left = st.reveal === 'end' ? st.pours.filter((p) => p.state === 'wait').length : 0;
   ask(`<h2 id="shT">Lock everyone’s answers?</h2>${miss.length ? `<p class="lead"><b>Not in yet:</b> ${miss.map(([p, n]) => `glass ${L(p.pos)} from ${esc(names(n.map((g) => g.name)))}`).join('; ')}. A phone that lost its wifi sends its answers when it’s back.</p>` : '<p class="lead">Every answer has arrived.</p>'}${left ? `<p class="lead">${left === 1 ? 'One glass hasn’t' : `${left} glasses haven’t`} been poured. Lock now and you go straight to the reveal.</p>` : ''}<button class="btn" id="y">${miss.length ? 'Lock anyway' : 'Lock answers'}</button><button class="btn out" data-x>${miss.length ? 'Wait for them' : 'Not yet'}</button>`, () => on('#y', (e) => busy(e.currentTarget, async () => { stop(); hs = 0; await act('lock'); sheet.close(); })));
