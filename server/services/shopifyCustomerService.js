@@ -61,10 +61,8 @@ async function findCustomerByEmail(email) {
  * Create a customer via Admin API with send_email_invite: false.
  * This creates the customer without triggering any activation emails.
  */
-async function createCustomerAdmin(email) {
+async function createCustomerAdmin(email, name) {
   if (!ADMIN_API_TOKEN) return null;
-
-  const firstName = email.split('@')[0].slice(0, 40);
 
   try {
     const response = await fetch(`${ADMIN_API_URL}/customers.json`, {
@@ -76,7 +74,9 @@ async function createCustomerAdmin(email) {
       body: JSON.stringify({
         customer: {
           email: email,
-          first_name: firstName,
+          // No name given: leave it blank, so emails say "Welcome, friend"
+          // and not the first part of the email address.
+          ...(name && { first_name: name.first, last_name: name.last }),
           verified_email: true,
           send_email_invite: false,
           email_marketing_consent: {
@@ -114,8 +114,12 @@ async function createCustomerAdmin(email) {
  * Uses the Admin API to avoid triggering activation emails.
  * If no Admin API token is configured, silently skips — the tasting app
  * works fine without Shopify customer records.
+ *
+ * @param {string} email
+ * @param {{first: string, last: string}} [name] - Only used for a new customer;
+ *   an existing customer's name is never changed.
  */
-async function findOrCreateShopifyCustomer(email) {
+async function findOrCreateShopifyCustomer(email, name) {
   const cleanEmail = email.toLowerCase().trim();
 
   // Fast path: in-memory cache
@@ -142,9 +146,10 @@ async function findOrCreateShopifyCustomer(email) {
 
   // Customer doesn't exist — create via Admin API (no activation email)
   console.log(`Creating new Shopify customer (Admin API): ${cleanEmail}`);
-  const result = await createCustomerAdmin(cleanEmail);
+  const result = await createCustomerAdmin(cleanEmail, name);
 
-  if (result) {
+  // A failed try isn't remembered, so the next sign-in tries again.
+  if (result?.created || result?.alreadyExists) {
     knownEmails.add(cleanEmail);
   }
 
