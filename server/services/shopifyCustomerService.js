@@ -7,15 +7,38 @@
  * with send_email_invite: false — this prevents Shopify from sending
  * "Activate your account" emails on every login.
  *
- * If SHOPIFY_ADMIN_API_TOKEN is not configured, customer creation is
- * skipped entirely to avoid triggering unwanted activation emails.
+ * If neither SHOPIFY_CLIENT_SECRET nor SHOPIFY_ADMIN_API_TOKEN is configured,
+ * customer creation is skipped entirely to avoid triggering unwanted activation emails.
  */
 
 const env = require('../config/env');
 
 const STORE_DOMAIN = env.SHOPIFY_STORE_DOMAIN;
-const ADMIN_API_TOKEN = env.SHOPIFY_ADMIN_API_TOKEN;
+const CONFIGURED = Boolean(env.SHOPIFY_CLIENT_SECRET || env.SHOPIFY_ADMIN_API_TOKEN);
 const ADMIN_API_URL = `https://${STORE_DOMAIN}/admin/api/2024-01`;
+
+// Tokens from the client credentials grant last 24 hours; ask again an hour early.
+let token = { value: '', until: 0 };
+
+async function adminToken() {
+  if (!env.SHOPIFY_CLIENT_SECRET) return env.SHOPIFY_ADMIN_API_TOKEN;
+  if (Date.now() < token.until) return token.value;
+
+  const response = await fetch(`https://${STORE_DOMAIN}/admin/oauth/access_token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'client_credentials',
+      client_id: env.SHOPIFY_CLIENT_ID,
+      client_secret: env.SHOPIFY_CLIENT_SECRET,
+    }).toString(),
+  });
+  if (!response.ok) throw new Error(`Shopify refused the tasting app's sign-in: ${response.status}`);
+
+  const data = await response.json();
+  token = { value: data.access_token, until: Date.now() + (data.expires_in - 3600) * 1000 };
+  return token.value;
+}
 
 /**
  * In-memory set of emails we've already processed this deploy.
@@ -28,14 +51,14 @@ const knownEmails = new Set();
  * Returns the customer object if found, null otherwise.
  */
 async function findCustomerByEmail(email) {
-  if (!ADMIN_API_TOKEN) return null;
+  if (!CONFIGURED) return null;
 
   try {
     const response = await fetch(
       `${ADMIN_API_URL}/customers/search.json?query=email:${encodeURIComponent(email)}&fields=id,email,state`,
       {
         headers: {
-          'X-Shopify-Access-Token': ADMIN_API_TOKEN,
+          'X-Shopify-Access-Token': await adminToken(),
           'Content-Type': 'application/json',
         },
       }
@@ -62,13 +85,13 @@ async function findCustomerByEmail(email) {
  * This creates the customer without triggering any activation emails.
  */
 async function createCustomerAdmin(email, name) {
-  if (!ADMIN_API_TOKEN) return null;
+  if (!CONFIGURED) return null;
 
   try {
     const response = await fetch(`${ADMIN_API_URL}/customers.json`, {
       method: 'POST',
       headers: {
-        'X-Shopify-Access-Token': ADMIN_API_TOKEN,
+        'X-Shopify-Access-Token': await adminToken(),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -112,7 +135,7 @@ async function createCustomerAdmin(email, name) {
  * Find or create a Shopify customer for a tasting app user.
  *
  * Uses the Admin API to avoid triggering activation emails.
- * If no Admin API token is configured, silently skips — the tasting app
+ * If no Admin API access is configured, silently skips — the tasting app
  * works fine without Shopify customer records.
  *
  * @param {string} email
@@ -130,8 +153,8 @@ async function findOrCreateShopifyCustomer(email, name) {
   // If Admin API is not configured, skip customer creation entirely.
   // The Storefront API customerCreate always sends activation emails,
   // so we don't use it.
-  if (!ADMIN_API_TOKEN) {
-    console.log(`Shopify customer sync skipped (no Admin API token): ${cleanEmail}`);
+  if (!CONFIGURED) {
+    console.log(`Shopify customer sync skipped (no Admin API access): ${cleanEmail}`);
     knownEmails.add(cleanEmail); // Don't log this message repeatedly
     return { created: false, skipped: true };
   }
@@ -165,7 +188,7 @@ async function customerExists(email) {
 
   if (knownEmails.has(cleanEmail)) return true;
 
-  if (!ADMIN_API_TOKEN) {
+  if (!CONFIGURED) {
     // Without Admin API, assume customer exists to prevent
     // any Storefront API calls that could trigger emails
     return true;
