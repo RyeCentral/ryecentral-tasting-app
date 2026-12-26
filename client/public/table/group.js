@@ -5,11 +5,13 @@ const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [..
 const bar = $('#bar'), m = $('#m'), ft = $('#ft'), sheet = $('#sheet');
 const L = (n) => 'ABCDEFGH'[n - 1], names = (a) => (a.length < 3 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 const STEPS = [['nose', 'Nose'], ['palate', 'Palate'], ['sliders', 'Flavor'], ['score', 'Score']];
-const line = (k, pos) => (pos > 1 && NELL[k + pos] ? k + pos : k);
+// One guide for now. The words are shared and each voice has its own folder of recordings, so another voice is a new entry in guides.json.
+const GUIDE = GUIDES[0], FIRST = GUIDE.name.split(' ')[0];
+const line = (k, pos) => (pos > 1 && LINES[k + pos] ? k + pos : k);
 
 /* ---------- this phone's memory ---------- */
 const LS = 'rc-group';
-let mem = { host: null, guest: null, drafts: {}, nell: true };
+let mem = { host: null, guest: null, drafts: {}, talk: true };
 try { mem = { ...mem, ...JSON.parse(localStorage.getItem(LS)) }; } catch { /* first visit, or storage is off */ }
 const keep = () => { try { localStorage.setItem(LS, JSON.stringify(mem)); } catch { /* private window: works until it is closed */ } };
 const newKey = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -147,7 +149,7 @@ function guest() {
   known.on = 1; guestDraw();
 }
 const tabs = () => `<div class="gl" role="group" aria-label="Glasses">${st.pours.map((p) => { const d = drafts()[p.pos], t = p.state === 'revealed' ? 'open' : p.state === 'locked' ? 'locked' : d.done ? 'done' : 'now'; return `<button data-g="${p.pos}" aria-pressed="${p.pos === pos}" class="${p.pos === pos ? 'on ' : ''}${p.state === 'revealed' ? 'rv' : d.done ? 'ok' : ''}">${L(p.pos)}<small>${{ open: 'revealed', locked: 'locked', done: 'done', now: 'tasting' }[t]}</small></button>`; }).join('')}${Array.from({ length: st.count - st.pours.length }, (_, i) => `<button disabled>${L(st.pours.length + i + 1)}<small>to come</small></button>`).join('')}${st.board.length ? `<button data-g="end" aria-pressed="${pos === 'end'}" class="${pos === 'end' ? 'on' : ''}">★<small>results</small></button>` : ''}</div>`;
-const says = (k, open1) => `<div class="nl"><img src="nell/nell.webp" alt=""><div><b>Nell Calder<small>your table guide</small></b>${open1 ? NELL[k].map((x) => `<p>${esc(x)}</p>`).join('') : `<p class="cl">${esc(NELL[k].join(' '))}</p><button class="mo" data-mo>Read it all</button>`}</div></div>`;
+const says = (k, open1) => `<div class="nl"><img src="guides/${GUIDE.id}/face.webp" alt=""><div><b>${GUIDE.name}<small>your table guide</small></b>${open1 ? LINES[k].map((x) => `<p>${esc(x)}</p>`).join('') : `<p class="cl">${esc(LINES[k].join(' '))}</p><button class="mo" data-mo>Read it all</button>`}</div></div>`;
 const bindSays = () => on('[data-mo]', (e) => { const b = e.currentTarget, c = b.previousElementSibling.classList.toggle('cl'); b.textContent = c ? 'Read it all' : 'Show less'; });
 
 function guestDraw() {
@@ -259,27 +261,27 @@ function host() {
   const cur = o.at(-1), each = st.reveal === 'each', lobby = st.state === 'lobby', done = st.state === 'done', N = st.pours.length;
   if (![0, 'end'].includes(hs) && !rv.some((p) => p.pos === hs)) hs = 0;
   const gs = st.guests.map((g) => ({ ...g, away: g.away > 25 }));
-  // Nell: only the lines that fit this moment.
+  // The table guide: only the lines that fit this moment.
   const cl = lobby ? [['welcome', 'Welcome']] : cur ? [...STEPS.map(([k, n]) => [line(k, cur.pos), n]), ...(cur.pos < N ? [[line('reset', cur.pos), 'After this glass']] : [])] : lk.length && (!each) && !rv.length ? [['reveal', 'Before the reveal']] : [];
   const head = top(st.name, `<button class="cd" id="iv">Invite · ${esc(st.code)}</button>`) + (rv.length ? `<div class="gl"><button data-h="0" class="${hs === 0 ? 'on' : ''}">Run<small>the tasting</small></button>${rv.map((p) => `<button data-h="${p.pos}" class="rv${hs === p.pos ? ' on' : ''}">${L(p.pos)}<small>revealed</small></button>`).join('')}<button data-h="end" class="${hs === 'end' ? 'on' : ''}">★<small>results</small></button></div>` : '');
-  const words = clip && cl.some((c) => c[0] === clip) ? `<div class="nl"><span></span><div>${NELL[clip].map((x) => `<p>${esc(x)}</p>`).join('')}</div></div>` : '';
-  const nell = cl.length ? `<div class="np2"><div class="nl"><img src="nell/nell.webp" alt=""><div><b>Nell Calder<small>${mem.nell ? 'speaks from this phone' : 'off tonight'}</small></b>${mem.nell ? '<p class="cn" style="font-size:13px;margin:2px 0 0">Tap a line when the table is ready for it. Turn your volume up.</p>' : ''}</div></div>${mem.nell ? `<div class="chips">${cl.map(([k, n]) => `<button class="chip${clip === k ? ' on' : ''}" data-cl="${k}"><svg class="ic" viewBox="0 0 24 24"><path d="${clip === k ? 'M7 6h4v12H7zM13 6h4v12h-4z' : 'M8 5l11 7-11 7z'}"/></svg>${n}</button>`).join('')}</div>${words}` : ''}<button class="btn txt sm" id="no" style="margin-top:6px;padding:0">${mem.nell ? 'Turn Nell off' : 'Turn Nell on'}</button></div>` : '';
+  const words = clip && cl.some((c) => c[0] === clip) ? `<div class="nl"><span></span><div>${LINES[clip].map((x) => `<p>${esc(x)}</p>`).join('')}</div></div>` : '';
+  const guideBox = cl.length ? `<div class="np2"><div class="nl"><img src="guides/${GUIDE.id}/face.webp" alt=""><div><b>${GUIDE.name}<small>${mem.talk ? 'speaks from this phone' : 'off tonight'}</small></b>${mem.talk ? '<p class="cn" style="font-size:13px;margin:2px 0 0">Tap a line when the table is ready for it. Turn your volume up.</p>' : ''}</div></div>${mem.talk ? `<div class="chips">${cl.map(([k, n]) => `<button class="chip${clip === k ? ' on' : ''}" data-cl="${k}"><svg class="ic" viewBox="0 0 24 24"><path d="${clip === k ? 'M7 6h4v12H7zM13 6h4v12h-4z' : 'M8 5l11 7-11 7z'}"/></svg>${n}</button>`).join('')}</div>${words}` : ''}<button class="btn txt sm" id="no" style="margin-top:6px;padding:0">${mem.talk ? `Turn ${FIRST} off` : `Turn ${FIRST} on`}</button></div>` : '';
   const person = (g, p) => `<button class="pp ${p && g.done.includes(p) ? 'ok' : p && g.begun.includes(p) ? 'go' : ''}${g.away ? ' aw' : ''}" data-p="${g.id}"><i></i>${esc(g.name)}${g.hosting ? '<small>hosting</small>' : g.id === st.backup ? '<small>backup</small>' : g.away ? '<small>away</small>' : ''}</button>`;
   const at = cur?.pos, table = `<section><h2>${lobby ? (gs.length ? `${gs.length} at the table` : 'Nobody has joined yet') : cur ? `Glass ${L(at)}: ${guestsFor(at).ok.length} of ${guestsFor(at).ok.length + guestsFor(at).no.length} in` : 'At the table'}</h2><p class="cn" style="margin:2px 0 0">${gs.length ? 'Tap a name to make them backup host or let them back in.' : 'Guests scan the code or type it in. Their names show up here.'}${cur ? ' Gold is done, orange has started.' : ''}</p><div class="ppl">${gs.map((g) => person(g, at)).join('')}</div>${!each && o.length > 1 ? o.slice(0, -1).map((p) => [p, guestsFor(p.pos).no]).filter((x) => x[1].length).map(([p, n]) => `<p class="cn" style="margin:10px 0 0">Glass ${L(p.pos)} still missing from ${esc(names(n.map((g) => g.name)))}.</p>`).join('') : ''}${gs.length && !st.backup && !done ? '<p class="cn" style="margin:10px 0 0">Choose a backup host, in case your battery gives out.</p>' : ''}</section>`;
   const pours = `<section><div class="hrow"><h2>Pouring list</h2><button class="btn txt sm" id="pk">${peek ? 'Hide the names' : 'Show the names'}</button></div><p class="cn" style="margin:2px 0 4px">${peek ? 'Keep this screen to yourself.' : 'Names are hidden, so you can put your phone on the table.'}</p>${st.pours.map((p) => `<div class="br2"${peek || p.rye ? '' : ' style="grid-template-columns:30px 1fr auto"'}><span class="ltr">${L(p.pos)}</span>${peek || p.rye ? `${pic(p.id)}<span>${esc(p.t)}</span>` : `<span>Glass ${L(p.pos)}</span>`}<small>${{ wait: 'not poured', open: 'tasting', locked: 'locked', revealed: 'revealed' }[p.state]}</small></div>`).join('')}</section>`;
   const inv = lobby ? `<section>${invite()}</section>` : '';
-  const body = hs === 'end' ? boardHtml() : hs ? card(rv.find((p) => p.pos === hs)) : done ? `<div class="hush"><h1>That’s the tasting</h1><p>Everyone has the results on their own phone.</p></div>${boardHtml()}${pours}<section><button class="btn out w" data-lv>Close this tasting on my phone</button></section>` : lobby ? inv + nell + table + pours : nell + table + pours;
+  const body = hs === 'end' ? boardHtml() : hs ? card(rv.find((p) => p.pos === hs)) : done ? `<div class="hush"><h1>That’s the tasting</h1><p>Everyone has the results on their own phone.</p></div>${boardHtml()}${pours}<section><button class="btn out w" data-lv>Close this tasting on my phone</button></section>` : lobby ? inv + guideBox + table + pours : guideBox + table + pours;
   // What happens next, one main button.
   let foot = '';
   if (lk.length) foot = `${rv.length && !each ? '' : '<button class="btn out" data-do="unlock">Let late answers in</button>'}<button class="btn" data-do="reveal" data-n="${lk[0].pos}">Reveal glass ${L(lk[0].pos)}</button>`;
   else if (o.length) foot = !each && wait.length ? `<button class="btn out" data-lk>Lock answers</button><button class="btn" data-do="open" data-n="${wait[0].pos}">Pour glass ${L(wait[0].pos)}</button>` : '<button class="btn" data-lk>Lock everyone’s answers</button>';
   else if (wait.length && (each || lobby)) foot = `${rv.length ? '<button class="btn out" data-do="finish">Finish here</button>' : ''}<button class="btn" data-do="open" data-n="${wait[0].pos}">Pour glass ${L(wait[0].pos)}</button>`;
   else if (!done) foot = '<button class="btn" data-do="finish">Finish the tasting</button>';
-  draw(`host${hs}|${JSON.stringify([st.state, st.pours, gs, st.board, st.backup, peek, clip, mem.nell])}`, head, body, foot, () => {
+  draw(`host${hs}|${JSON.stringify([st.state, st.pours, gs, st.board, st.backup, peek, clip, mem.talk])}`, head, body, foot, () => {
     on('#iv', () => ask(`<h2 id="shT">Invite guests</h2>${invite()}<button class="btn out" data-x>Close</button>`, bindInvite)); if (lobby) bindInvite();
-    on('#pk', () => { peek = !peek; host(); }); on('#no', () => { mem.nell = !mem.nell; stop(); keep(); host(); });
+    on('#pk', () => { peek = !peek; host(); }); on('#no', () => { mem.talk = !mem.talk; stop(); keep(); host(); });
     $$('[data-h]').forEach((b) => b.onclick = () => { hs = +b.dataset.h || (b.dataset.h === 'end' ? 'end' : 0); host(); });
-    $$('[data-cl]').forEach((b) => b.onclick = () => { const k = b.dataset.cl; if (clip === k) stop(); else { clip = k; au.src = `nell/${k}.mp3`; au.play().catch(() => { if (clip === k) { clip = null; toast('That line didn’t load. Read it out from the screen, or try again.'); host(); } }); } host(); });
+    $$('[data-cl]').forEach((b) => b.onclick = () => { const k = b.dataset.cl; if (clip === k) stop(); else { clip = k; au.src = `guides/${GUIDE.id}/${k}.mp3`; au.play().catch(() => { if (clip === k) { clip = null; toast('That line didn’t load. Read it out from the screen, or try again.'); host(); } }); } host(); });
     $$('[data-do]').forEach((b) => b.onclick = () => busy(b, async () => { const d = b.dataset.do, n = +b.dataset.n || null; stop(); if (await act(d, n) && d === 'reveal') { hs = n; host(); } else if (d !== 'reveal') { hs = 0; host(); } }));
     on('[data-lk]', lockAsk);
     $$('[data-p]').forEach((b) => b.onclick = () => { open = b.dataset.p; personSheet(); });
