@@ -41,4 +41,10 @@ module.exports = {
   // activation emails (send_email_invite: false). If not set, customer
   // creation is skipped entirely to avoid unwanted activation emails.
   SHOPIFY_ADMIN_API_TOKEN: process.env.SHOPIFY_ADMIN_API_TOKEN || '',
+
+  // The Shopify app "RyeCentral Tasting App" (Dev Dashboard), which may view and
+  // edit customers. With its secret set, the server gets its own short-lived
+  // tokens and SHOPIFY_ADMIN_API_TOKEN isn't used. The client ID isn't secret.
+  SHOPIFY_CLIENT_ID: process.env.SHOPIFY_CLIENT_ID || 'e30a5cf3a318e49567843c1d99fe054f',
+  SHOPIFY_CLIENT_SECRET: (process.env.SHOPIFY_CLIENT_SECRET || '').trim(),
 };

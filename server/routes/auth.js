@@ -20,6 +20,7 @@ const {
   verifyAppToken,
 } = require('../services/authService');
 const { findOrCreateShopifyCustomer } = require('../services/shopifyCustomerService');
+const { validateReviewerName } = require('../services/reviewPolicy');
 const env = require('../config/env');
 
 /**
@@ -61,11 +62,12 @@ router.post('/send-code', async (req, res) => {
 /**
  * POST /api/auth/verify-code
  * Verify the one-time code and issue a JWT.
- * Body: { email, code }
+ * Body: { email, code, firstName?, lastName? }
+ *   The name is optional (the iPhone app sends it) and goes on a new Shopify customer.
  * Returns: { token, customer }
  */
 router.post('/verify-code', async (req, res) => {
-  const { email, code } = req.body;
+  const { email, code, firstName, lastName } = req.body;
 
   if (!email || !code) {
     return res.status(400).json({ error: 'Email and code are required.' });
@@ -87,7 +89,8 @@ router.post('/verify-code', async (req, res) => {
 
     // Fire-and-forget: create Shopify customer only for genuinely new users.
     // Uses Admin API (if configured) to avoid triggering activation emails.
-    findOrCreateShopifyCustomer(email).catch(err =>
+    const name = validateReviewerName(firstName, lastName);
+    findOrCreateShopifyCustomer(email, name.ok ? name : undefined).catch(err =>
       console.error('Shopify customer creation error:', err.message)
     );
   } catch (err) {
